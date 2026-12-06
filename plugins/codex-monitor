@@ -1,5 +1,7 @@
-#!/usr/bin/python3
+#!/Users/bob/.local/share/sketchybar-conveyor/bin/python
 import json
+import logging
+import random
 import os
 import re
 import sqlite3
@@ -7,14 +9,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from PIL import Image
+from codex_conveyor import ART, CARD_COLORS, PORTRAIT_LEFT, WORKERS, play, sprite
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path.home() / "Library/Caches/sketchybar"
 BAR = "/opt/homebrew/bin/sketchybar"
-STATES = {"idle": ("✓", "0xff287844"), "working": ("…", "0xff30343a"), "ask": ("?", "0xff875019")}
-SLOT = 26
-
-
 def bar(*args):
     return subprocess.check_output([BAR, *args], text=True)
 
@@ -22,26 +22,31 @@ def bar(*args):
 def hook(db, pid):
     event = json.load(sys.stdin)
     name = event["hook_event_name"]
+    previous = db.execute("select worker,state from instances where pid=?", (pid,)).fetchone()
     if name == "SessionStart":
         if event.get("source") != "compact":
             db.execute("update instances set session=?, state='idle' where pid=?",
                        (event["session_id"], pid))
+        logging.debug("hook pid=%s event=%s previous=%s", pid, name, previous)
         return
-    state = {"UserPromptSubmit": "working", "PermissionRequest": "ask", "Interrupt": "ask",
+    state = {"UserPromptSubmit": "working", "PermissionRequest": "ask", "Interrupt": "idle",
              "PostToolUse": "working", "PreToolUse": "working"}.get(name)
-    if name == "PreToolUse" and "request_user_input" in event.get("tool_name", ""):
+    if name == "PreToolUse" and event.get("tool_name", "").split(".")[-1] in ("request_user_input", "request_user_input_async"):
         state = "ask"
     if name == "Stop":
         message = (event.get("last_assistant_message") or "").rstrip()
         asks = re.search(r"(?:[?？][\s*_)）]*$|(?:请(?:告诉|确认|选择|提供|回复)|please (?:confirm|choose|provide|clarify))[^。.!！\n]*[。.!！]?\s*$)", message, re.I)
-        state = "ask" if asks or not message else "idle"
+        state = "ask" if asks else "idle"
     if state:
-        db.execute("update instances set state=? where pid=? and (session=? or session is null)",
-                   (state, pid, event["session_id"]))
+        changed = db.execute("update instances set state=? where pid=? and (session=? or session is null)",
+                   (state, pid, event["session_id"])).rowcount
+        if changed and previous and previous[1] != state:
+            logging.debug("hook pid=%s worker=%02d event=%s %s -> %s", pid, previous[0], name, previous[1], state)
 
 
 def render(db):
-    items = set(json.loads(bar("--query", "bar"))["items"])
+    order = json.loads(bar("--query", "bar"))["items"]
+    items = set(order)
     processes = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o",
                                          "pid=,ppid=,tty=,lstart=,comm="], text=True)
     processes = {int(fields[0]): fields for line in processes.splitlines()
@@ -63,17 +68,17 @@ def render(db):
         started = int(time.mktime(time.strptime(birth, "%a %b %d %H:%M:%S %Y")) * 1e9)
         register(db, pid, started, birth, fields[2])
     live = []
-    for pid, state, location, birth in db.execute(
-            "select pid,state,location,birth from instances order by started,pid").fetchall():
+    for pid, state, worker, color, birth in db.execute(
+            "select pid,state,worker,color,birth from instances order by started,pid").fetchall():
         fields = processes.get(pid)
         if not fields or (birth and birth != " ".join(fields[3:8])):
+            logging.debug("exit pid=%s worker=%02d", pid, worker)
             db.execute("delete from instances where pid=?", (pid,))
         else:
-            live.append((pid, state, location))
+            live.append((pid, state, worker, color))
     wanted = set()
     args = []
-    entering = []
-    colors = {}
+    scenes = []
     for cap in sorted(i for i in items if i.startswith("notch.") and i.endswith(".cap")):
         screen = cap.split(".")[1]
         wechat = f"status.{screen}.wechat"
@@ -82,46 +87,32 @@ def render(db):
         left, right = rect(cap), rect(wechat)
         if not left or not right:
             continue
-        capacity = max(0, int((right["origin"][0]-left["origin"][0]-left["size"][0]) // SLOT)-1)
+        available = right["origin"][0] - left["origin"][0] - left["size"][0]
         entry = f"codex.{screen}.entry"
-        wanted.add(entry)
-        if entry not in items:
-            args += ["--add", "item", entry, "right", "--set", entry, "width=26", f"display={screen}",
-                     "icon.drawing=off", "label.drawing=off","background.drawing=on",
-                     "background.color=0x00000000", f"background.image={ROOT}/icons/openai.png",
-                     "background.image.scale=0.5", f"click_script={BAR} --set {entry} popup.drawing=toggle"]
-        order = [wechat, entry]
-        for index, (pid, state, location) in enumerate(reversed(live)):
-            symbol, color = STATES[state]
-            row = f"codex.{screen}.row.{pid}"
-            wanted.add(row)
-            if row not in items:
-                args += ["--add", "item", row, "popup." + entry]
-            args += ["--set", row, "icon="+symbol, "icon.color="+color, "label="+location]
-            if index >= capacity:
-                continue
-            item = f"codex.{screen}.instance.{pid}"
+        scene = f"codex.{screen}.conveyor"
+        for item in (entry, scene):
             wanted.add(item)
-            order.append(item)
             if item not in items:
-                args += ["--add", "item", item, "right", "--set", item, f"display={screen}", "width=26",
-                         "label.drawing=off", "icon.width=22", "icon.align=center", "icon.font=Helvetica Neue:Bold:22"]
-                entering.append(item)
-            colors[item] = color
-            args += ["--set", item, "icon="+symbol, "icon.color="+("0x00000000" if item in entering else color)]
-        for previous, item in zip(order, order[1:]):
-            args += ["--move", item, "after", previous]
+                args += ["--add", "item", item, "right"]
+            args += ["--set", item, f"display={screen}", "icon.drawing=off", "label.drawing=off",
+                     "padding_left=0", "padding_right=0", "background.drawing=on",
+                     "background.color=0x00000000", "background.image.scale=0.5"]
+        if entry not in items:
+            args += ["--set", entry, f"background.image={ROOT}/icons/codex-monitor/conveyor/gear/00.png"]
+        args += ["--set", entry, "width=52", f"click_script={ROOT}/plugins/codex-monitor menu {entry}"]
+        anchor = order.index(wechat)
+        if order[anchor+1:anchor+3] != [entry, scene]:
+            args += ["--move", entry, "after", wechat, "--move", scene, "after", entry]
+        scenes.append((screen,available,scene not in items,scene,entry))
     stale = sorted(i for i in items-wanted if i.startswith("codex."))
-    fading = [i for i in stale if ".instance." in i]
-    if fading:
-        bar("--animate", "linear", "8", *[v for i in fading for v in ("--set", i, "icon.color=0x00000000")])
-        time.sleep(0.14)
     for item in sorted(stale, key=lambda i: i.endswith(".entry")):
         args += ["--remove", item]
     if args:
         bar(*args)
-    if entering:
-        bar("--animate", "linear", "8", *[v for i in entering for v in ("--set", i, "icon.color="+colors[i])])
+    db.commit()
+    for screen, available, fresh, scene, entry in scenes:
+        play(db, screen, available, live, fresh, bar, scene, entry, CACHE/"codex-conveyor")
+        db.commit()
 
 
 def interactive(args):
@@ -135,6 +126,12 @@ def interactive(args):
         elif not arg.startswith("-"):
             return arg not in "exec e review login logout mcp plugin app-server remote-control app completion update doctor sandbox debug apply a queue archive delete unarchive cloud exec-server features help migrate-rollouts migrate-nfs-db".split()
     return True
+
+
+def choose_color(db):
+    used = {row[0] for row in db.execute("select distinct color from instances")}
+    colors = range(len(CARD_COLORS))
+    return random.choice([c for c in colors if c not in used] or colors)
 
 
 def register(db, pid, started, birth, tty):
@@ -151,23 +148,97 @@ def register(db, pid, started, birth, tty):
         cwd = subprocess.run(["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
                              capture_output=True, text=True)
         location = next((line[1:] for line in cwd.stdout.splitlines() if line.startswith("n")), tty)
-    db.execute("insert or replace into instances(pid,started,state,location,birth) values(?,?,?,?,?)",
-               (pid, started, "idle", location, birth))
+    if not db.in_transaction:
+        db.execute("begin immediate")
+    worker = random.choice(WORKERS)
+    changed = db.execute("""insert into instances(pid,started,state,location,birth,worker,color)
+        values(?,?,'idle',?,?,?,?) on conflict(pid) do update set started=excluded.started,
+        state='idle',location=excluded.location,birth=excluded.birth,worker=excluded.worker,color=excluded.color,
+        session=null where instances.birth is not excluded.birth""",
+        (pid, started, location, birth, worker, choose_color(db))).rowcount
+    if changed:
+        logging.debug("register pid=%s worker=%02d state=idle", pid, worker)
 
 
 def main():
     mode = sys.argv[1] if len(sys.argv)>1 else "render"
     pid = int(os.environ.get("SKETCHYBAR_CODEX_INSTANCE", "0"))
     CACHE.mkdir(parents=True, exist_ok=True)
+    logs = Path.home() / "Library/Logs/sketchybar"
+    logs.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=logs / "codex-monitor.log", level=logging.DEBUG,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("PIL").setLevel(logging.WARNING)
     with sqlite3.connect(CACHE/"codex-monitor.sqlite") as db:
         db.execute("create table if not exists instances(pid integer primary key, started integer, state text, location text, session text)")
         if "birth" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
             db.execute("alter table instances add column birth text")
+        if "worker" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
+            db.execute("begin immediate")
+            if "worker" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
+                db.execute("alter table instances add column worker integer")
+                for (existing,) in db.execute("select pid from instances").fetchall():
+                    worker = WORKERS[existing % len(WORKERS)]
+                    db.execute("update instances set worker=? where pid=?", (worker, existing))
+                    logging.debug("adopt pid=%s worker=%02d", existing, worker)
+            db.commit()
+        if "color" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
+            db.execute("begin immediate")
+            if "color" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
+                db.execute("alter table instances add column color integer")
+                for (existing,) in db.execute("select pid from instances").fetchall():
+                    db.execute("update instances set color=? where pid=?", (choose_color(db), existing))
+            db.commit()
         if mode == "start":
             if not interactive(sys.argv[2:]):
                 return
             fields = subprocess.check_output(["ps", "-p", str(pid), "-o", "tty=,lstart="], text=True).split()
             register(db, pid, time.time_ns(), " ".join(fields[1:]), fields[0])
+        elif mode == "menu":
+            entry = sys.argv[2]
+            import fcntl
+            menu_lock = (CACHE / (entry + ".lock")).open("a")
+            try:
+                fcntl.flock(menu_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            closed = CACHE / (entry + ".closed")
+            if closed.exists() and time.time() - closed.stat().st_mtime < 0.35:
+                return
+            rows = []
+            for pid, location, worker in db.execute("select pid,location,worker from instances order by started,pid"):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    continue
+                # Older registrations include the tmux pane address before the directory.
+                path = Path(re.sub(r"^.*?:\d+\.\d+ (?=/)", "", location) if not location.startswith("/") else location)
+                if path.is_relative_to(Path.home()):
+                    path = Path("~") / path.relative_to(Path.home())
+                art = f"workstations/{worker:02}.png"
+                portrait = CACHE / f"codex-menu-portrait-{worker}-{PORTRAIT_LEFT[worker]}.png"
+                if not portrait.exists() or portrait.stat().st_mtime < (ART / art).stat().st_mtime:
+                    build = portrait.with_suffix(f".{os.getpid()}.png")
+                    person = sprite(art, 108, 76)
+                    frame = Image.new("RGBA", (108, 76))
+                    frame.paste(person, (PORTRAIT_LEFT[worker], (76 - person.height) // 2))
+                    frame.save(build)
+                    build.replace(portrait)
+                rows.append([str(portrait), str(path)])
+            source = ROOT / "plugins/codex-menu.m"
+            binary = CACHE / "codex-menu"
+            if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
+                build = CACHE / f"codex-menu.{os.getpid()}"
+                subprocess.run(["clang", "-O2", "-fobjc-arc", "-framework", "AppKit", source, "-o", build], check=True)
+                build.replace(binary)
+            screen = entry.split(".")[1]
+            rect = json.loads(bar("--query", entry))["bounding_rects"]["display-" + screen]
+            display = next(d for d in json.loads(bar("--query", "displays"))
+                           if str(d["arrangement-id"]) == screen)
+            subprocess.run([binary, str(display["DirectDisplayID"]),
+                            str(rect["origin"][0] + rect["size"][0] / 2),
+                            str(rect["origin"][1] + rect["size"][1]), closed],
+                           input=json.dumps(rows), text=True, check=True)
         elif mode == "hook":
             if not pid:
                 parent = os.getppid()

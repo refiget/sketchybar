@@ -1,0 +1,58 @@
+#!/Users/bob/.local/share/sketchybar-conveyor/bin/python
+import fcntl
+import json
+import random
+import sqlite3
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from codex_conveyor import belt_frames, play
+
+cache = Path.home() / "Library/Caches/sketchybar/codex-conveyor"
+screen = "1"
+scene = f"codex.{screen}.conveyor"
+active = cache / f"{screen}.belt"
+
+
+def bar(*args):
+    subprocess.run(["/opt/homebrew/bin/sketchybar", *args], check=True)
+
+
+def display(directory, bank):
+    phase = int(time.monotonic() * 10) % len(belt_frames())
+    bar("--set", scene, f"background.image={directory}/{screen}-belt-{bank}-{phase}.png")
+
+
+with Path(__file__).with_name("codex-monitor").open("rb") as monitor:
+    fcntl.flock(monitor, fcntl.LOCK_EX)
+    with sqlite3.connect(f"file:{cache.parent}/codex-monitor.sqlite?mode=ro", uri=True) as live:
+        row = live.execute("select frame from conveyors where screen=?", (screen,)).fetchone()
+    if not row or not json.loads(row[0])[1]:
+        raise SystemExit("当前没有可展示的工友")
+    width, workers = json.loads(row[0])
+    index = random.randrange(min(5, len(workers)))
+    remaining = [tuple(worker) for i, worker in enumerate(workers) if i != index]
+    with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as demo:
+        demo.execute("create table conveyors(screen text primary key, frame text)")
+        demo.execute("insert into conveyors values (?,?)", (screen, row[0]))
+        with (cache / "playback.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            bank = active.read_text()
+            active.unlink()
+        try:
+            play(demo, screen, width // 2, remaining, False, bar, scene,
+                 f"codex.{screen}.entry", Path(tmp))
+            demo_bank = (Path(tmp) / active.name).read_text()
+            for _ in range(15):
+                display(tmp, demo_bank)
+                time.sleep(.1)
+        finally:
+            with (cache / "playback.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                pending = active.with_suffix(".pending")
+                pending.write_text(bank)
+                pending.replace(active)
+                display(cache, bank)
+    print(f"本次夹走左起第 {index + 1} 位工友，已恢复。")
