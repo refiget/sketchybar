@@ -1,0 +1,196 @@
+import fcntl
+import json
+import math
+import time
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw
+
+ART = Path(__file__).resolve().parents[1] / "icons/codex-monitor"
+# Left inset in the 108 × 76 popup portrait, aligned by face rather than desk width.
+PORTRAIT_LEFT = {1: 14, 2: 21, 3: 8, 4: 18, 5: 14, 6: 8, 8: 19, 9: 23, 10: 21,
+                 11: 31, 12: 24, 13: 26, 14: 29, 15: 33, 16: 26, 17: 26, 18: 27, 19: 16, 20: 26, 21: 30}
+WORKERS = tuple(PORTRAIT_LEFT)
+CARD_COLORS = (
+    "#733b43", "#714a31", "#68552e", "#535f32", "#365c41",
+    "#255d54", "#275b68", "#354f71", "#45466e", "#604467",
+    "#783f60", "#58342f", "#493e29", "#37442b", "#213e36",
+    "#233c4b", "#30334e", "#453451", "#51434b", "#47565a",
+)
+SLOT, BASE, HEIGHT = 74, 104, 60  # 2x pixels
+
+
+@lru_cache(maxsize=40)
+def sprite(path, width, height):
+    with Image.open(ART / path) as source:
+        image = source.convert("RGBA")
+    image = image.crop(image.getbbox())
+    if path == "bubble-drafts/question.png":
+        red, _, blue, _ = image.split()
+        ink = ImageChops.subtract(red, blue).point(lambda v: max(0, min(255, (v-45)*2)))
+        image.paste("#ae1825", mask=ink)
+    image.thumbnail((width, height), Image.Resampling.LANCZOS)
+    return image
+
+
+@lru_cache(maxsize=1)
+def belt_frames():
+    frames = []
+    with Image.open(ART / "conveyor/moving/belt-left.apng") as animation:
+        for index in range(animation.n_frames):
+            animation.seek(index)
+            frames.append(animation.convert("RGBA").resize((152, 7), Image.Resampling.LANCZOS))
+    return frames
+
+
+@lru_cache(maxsize=1)
+def feeder():
+    with Image.open(ART / "conveyor/machine-feeder@2x.png") as source:
+        return source.convert("RGBA")
+
+
+@lru_cache(maxsize=32)
+def worker_card(worker, state, color):
+    card = Image.new("RGBA", (SLOT-2, 51))
+    draw = ImageDraw.Draw(card)
+    draw.polygon([(0,8),(7,0),(65,0),(71,7),(71,50),(0,50)], fill="#211e20")
+    draw.polygon([(0,8),(7,0),(64,0),(70,7),(70,48),(0,48)], fill=CARD_COLORS[color])
+    artwork = "bubble-drafts/question.png" if state == "ask" else f"workstations/{worker:02}.png"
+    figure = sprite(artwork, card.width-2, card.height-2)
+    card.alpha_composite(figure, ((card.width-figure.width)//2, (card.height-figure.height)//2))
+    return card
+
+
+def picture(width, workers, positions, lifts, claw, pulse, phase):
+    canvas = Image.new("RGBA", (width, HEIGHT))
+    machine = feeder()
+    left = width - machine.width
+    canvas.alpha_composite(machine, (left, 0))
+    belt = belt_frames()[phase]
+    # The last roller sits inside the feeder mouth.
+    end = left + 101
+    start = 0 if workers else max(0, left + 3)
+    tread = belt.crop((12, 0, 132, belt.height))
+    for x in range(end - 8, start + 7, -tread.width):
+        span = min(tread.width, x - start - 7)
+        canvas.alpha_composite(tread.crop((tread.width-span, 0, tread.width, belt.height)), (x-span, 52))
+    canvas.alpha_composite(belt.crop((0, 0, 7, belt.height)), (start, 52))
+    canvas.alpha_composite(belt.crop((144, 0, 152, belt.height)), (end-8, 52))
+    for pid, state, employee, color in workers:
+        worker = worker_card(employee, state, color)
+        x = round(positions[pid])
+        y = 52 - worker.height - lifts.get(pid, 0) - (pulse if state == "working" else 0)
+        canvas.alpha_composite(worker, (x-worker.width//2, y))
+    # Keep the worker behind the feeder housing until it clears the mouth.
+    canvas.alpha_composite(machine.crop((152, 0, 256, HEIGHT)), (width-BASE, 0))
+    if claw and claw[1]+10 >= 0:
+        x, y, spread = claw
+        draw = ImageDraw.Draw(canvas)
+        for color, weight in [("#32291f", 5), ("#f9e7c4", 2)]:
+            if y >= 0:
+                draw.line((x, 0, x, y), fill=color, width=weight)
+            for sign in (-1, 1):
+                draw.line([(x, y), (x+sign*spread, y+4), (x+sign*(spread-2), y+10)], fill=color, width=weight)
+    return canvas
+
+
+def play(db, screen, available, live, fresh, bar, scene, entry, cache):
+    width = max(BASE+2, 2*int(available))
+    cap = (width-BASE)//SLOT
+    target = live[-cap:] if cap else []
+    db.execute("create table if not exists conveyors(screen text primary key, frame text)")
+    row = db.execute("select frame from conveyors where screen=?", (screen,)).fetchone()
+    _, before = json.loads(row[0]) if row and not fresh else (width, target)
+    colors = {row[0]: row[3] for row in live}
+    before = [(p, s, extra[0] if extra else WORKERS[p % len(WORKERS)],
+               extra[1] if len(extra) > 1 else colors.get(p, 7)) for p, s, *extra in before]
+    ids = set(colors)
+    departed = [p for p,*_ in before if p not in ids]
+    arrived = {p for p,*_ in target} - {p for p,*_ in before}
+    animate = not fresh and (departed or arrived)
+    signature = json.dumps([width,target])
+    cache.mkdir(parents=True, exist_ok=True)
+    active = cache/f"{screen}.belt"
+    if active.exists() and row and row[0]==signature and not fresh:
+        return
+    bank = 1 - int(active.read_text()) if active.exists() else 0
+    def slots(group):
+        return {p:width-BASE-(len(group)-i-0.5)*SLOT for i,(p,*_) in enumerate(group)}
+    def show(group, positions, lifts, claw, frame, phase=None):
+        if phase is None:
+            phase = int(time.monotonic()*10) % len(belt_frames())
+        image = picture(width, group, positions, lifts, claw, working_lift(phase), phase)
+        path = cache/f"{screen}-{frame}.png"
+        image.crop((0,0,width-BASE,HEIGHT)).save(path)
+        bar("--set",scene,f"width={(width-BASE)//2}",f"background.image={path}")
+    def working_lift(phase):
+        return round((1-math.cos(2*math.pi*phase/len(belt_frames()))) / 2)
+
+    rest = slots(target)
+    for phase in range(len(belt_frames())):
+        image = picture(width, target, rest, {}, None, working_lift(phase), phase)
+        image.crop((0,0,width-BASE,HEIGHT)).save(cache/f"{screen}-belt-{bank}-{phase}.png")
+    # Drain the last resting-frame write before handing the scene to the transition.
+    with (cache/"playback.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        active.unlink(missing_ok=True)
+    if animate:
+        positions = slots(before)
+        for pid in departed:
+            _, state, employee, color = next(row for row in before if row[0] == pid)
+            worker = worker_card(employee, state, color)
+            grip = HEIGHT - 8 - worker.height + 4
+            closed = max(6, min(13, worker.width // 4))
+            started = time.monotonic()
+            while True:
+                elapsed = time.monotonic() - started
+                def ease(start, duration):
+                    t = max(0, min(1, (elapsed-start)/duration))
+                    return t*t*(3-2*t)
+                approach = ease(0, .30)
+                pinch = ease(.30, .16)
+                raise_arm = ease(.49, .43)
+                lift = round(HEIGHT * raise_arm)
+                tip = round(-2 + (grip+2)*approach) - lift
+                spread = closed + round(7*(1-pinch))
+                phase = int(time.monotonic()*10) % len(belt_frames())
+                # Cancel the idle bob once the jaws take the worker's weight.
+                if state == "working":
+                    lift -= round(working_lift(phase)*pinch)
+                tick = int(elapsed*30)
+                show(before, positions, {pid:lift}, (round(positions[pid]), tip-10, spread),
+                     f"exit-{tick % 2}", phase)
+                if raise_arm == 1:
+                    break
+                time.sleep(max(0, started+(tick+1)/30-time.monotonic()))
+            before = [row for row in before if row[0] != pid]
+        end = slots(target)
+        old_ids = {p for p,*_ in before}
+        group = before + [row for row in target if row[0] not in old_ids]
+        feed = arrived and len(live) <= 5 and len(target) == len(live)
+        duration = .78 if feed else .33
+        started = time.monotonic()
+        while True:
+            elapsed = time.monotonic() - started
+            t = min(1, elapsed / duration)
+            travel = t*t*(3-2*t)
+            pos = {}
+            for p,*_ in group:
+                if feed and p in arrived:
+                    start = end[p] + SLOT * len(arrived)
+                else:
+                    start = positions.get(p, width-BASE+SLOT/2 if target and p==target[-1][0] else -SLOT/2)
+                pos[p] = start + (end.get(p,-SLOT/2)-start)*travel
+            tick = int(elapsed*30)
+            show(group,pos,{},None,6+tick)
+            if t == 1:
+                break
+            deadline = started + (tick+1)/30
+            time.sleep(max(0, deadline-time.monotonic()))
+    phase = int(time.monotonic()*10) % len(belt_frames())
+    bar("--set",scene,f"width={(width-BASE)//2}",f"background.image={cache}/{screen}-belt-{bank}-{phase}.png")
+    pending = active.with_suffix(".pending")
+    pending.write_text(str(bank))
+    pending.replace(active)
+    db.execute("insert or replace into conveyors values(?,?)",(screen,signature))

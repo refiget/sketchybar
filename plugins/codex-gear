@@ -1,0 +1,24 @@
+#!/Users/bob/.local/share/sketchybar-conveyor/bin/python
+import fcntl
+import subprocess
+import time
+from pathlib import Path
+
+frames = Path(__file__).resolve().parents[1] / "icons/codex-monitor/conveyor/gear"
+cache = Path.home() / "Library/Caches/sketchybar/codex-conveyor"
+cache.mkdir(parents=True, exist_ok=True)
+start = time.monotonic()
+for tick in range(10):
+    time.sleep(max(0, start + tick / 10 - time.monotonic()))
+    frame = int(time.monotonic() * 10) % 64
+    args = ["/opt/homebrew/bin/sketchybar", "--set", r"/^codex\.[0-9][0-9]*\.entry$/",
+                    f"background.image={frames}/{frame:02}.png"]
+    with (cache/"playback.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for active in cache.glob("*.belt"):
+            bank = active.read_text()
+            screen = active.stem
+            phase = int(time.monotonic() * 10) % 14
+            args.extend(["--set", f"codex.{screen}.conveyor",
+                         f"background.image={cache}/{screen}-belt-{bank}-{phase}.png"])
+        subprocess.run(args, check=True)

@@ -2,7 +2,23 @@
 
 [English](README.md) · 简体中文
 
-![内建屏实拍：左侧素纸上的 Space 页签与黄色笔迹，右侧网格纸上的输入法笔帽和微信图标](previews/right-grid-paper.png)
+![内建屏实拍，右侧网格纸上显示 Codex 员工传送带与微信](previews/current-bar.png)
+
+## Codex 员工传送带
+
+从 zsh 启动一个交互式 Codex CLI，右侧网格纸上的 OpenAI 机器就送出一名员工。每个实例从 20 名员工和 20 种深色卡片中随机分配形象，在本次会话中保持一致。员工空闲时静止，工作时轻轻起伏，等待你回应时换成红色问号。退出后，机械手会夹走对应的卡片。
+
+| 新增实例 | 退出实例 |
+| --- | --- |
+| ![新员工从机器进入传送带](previews/codex-monitor/arrival.gif) | ![机械手夹走员工，剩余卡片补位](previews/codex-monitor/departure.gif) |
+
+点击 OpenAI 标志，可以按启动顺序查看所有员工及其工作目录，包括传送带上放不下的实例。点击外部即可收起。下图使用示例路径。
+
+![点击标志展开员工和目录列表，再点击外部收起](previews/codex-monitor/menu.gif)
+
+[查看监控与状态说明](docs/codex-monitor.md)
+
+[员工原画与传送带素材](icons/codex-monitor)、[展示 GIF](previews/codex-monitor) 和[早期设计稿](presets/codex-monitor) 可分别浏览。
 
 ## 使用这套配置
 

@@ -2,7 +2,23 @@
 
 English · [简体中文](README.zh-CN.md)
 
-![Built-in display showing Space tabs and a yellow highlighter stroke on plain paper on the left, with the input source on the pen cap and the WeChat icon on graph paper on the right](previews/right-grid-paper.png)
+![Live bar with Space tabs and the Codex conveyor beside WeChat](previews/current-bar.png)
+
+## Codex worker conveyor
+
+Start an interactive Codex CLI from zsh and the OpenAI machine sends a worker onto the graph-paper strip. Each instance keeps a randomly assigned portrait and card color from a set of 20 workers and 20 dark colors. An idle worker sits still, a busy one bobs, and a red question mark appears when Codex needs your input. When the CLI exits, a claw lifts its card off the belt.
+
+| Instance starts | Instance exits |
+| --- | --- |
+| ![A new worker rolls out of the machine](previews/codex-monitor/arrival.gif) | ![The claw lifts a worker and the remaining cards close the gap](previews/codex-monitor/departure.gif) |
+
+Click the OpenAI logo to see every worker and working directory in launch order, including instances beyond the visible belt. Click outside to dismiss the list. The preview uses example paths.
+
+![Clicking the logo opens the worker list, then clicking outside closes it](previews/codex-monitor/menu.gif)
+
+[Monitor and state details (Chinese)](docs/codex-monitor.md)
+
+Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/codex-monitor). The [showcase GIFs](previews/codex-monitor) and [earlier art studies](presets/codex-monitor) are stored separately.
 
 ## Setup
 

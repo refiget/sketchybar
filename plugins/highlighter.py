@@ -71,13 +71,15 @@ def folio(width, height):
     return write_png(target, width, height, b"".join(rows))
 
 
-def space_tab(width, active, first, last):
-    target = CACHE / f"tab-{width}-{int(active)}-{int(first)}-{int(last)}.png"
+def space_tab(width, active, first, last, dark_fill=None):
+    target = CACHE / f"{dark_fill + '-' if dark_fill else ''}tab-{width}-{int(active)}-{int(first)}-{int(last)}.png"
     if target.exists() and target.stat().st_mtime_ns >= Path(__file__).stat().st_mtime_ns:
         return target
     CACHE.mkdir(parents=True, exist_ok=True)
     fill = bytes.fromhex("dcea78ff" if active else "d3d2bbff")
     edge = bytes.fromhex("292d25ff" if active else "a6a790ff")
+    if dark_fill:
+        fill, edge = bytes.fromhex(dark_fill + "ff"), bytes.fromhex("151910ff")
     rows = []
     for y in range(HEIGHT):
         row = bytearray(4 * width)
