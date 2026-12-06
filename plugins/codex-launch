@@ -1,0 +1,11 @@
+#!/bin/zsh
+# exec preserves this PID for the lifetime of the interactive CLI.
+case ${1:-} in
+  exec|e|review|login|logout|mcp|plugin|app-server|remote-control|app|completion|update|doctor|sandbox|debug|apply|queue|archive|delete|unarchive|cloud|exec-server|features|help|--help|-h|--version|-V) ;;
+  *)
+    if [[ -t 0 && -t 1 ]]; then
+      export SKETCHYBAR_CODEX_INSTANCE=$$
+      "${0:A:h}/codex-monitor" start || exit $?
+    fi ;;
+esac
+exec codex --dangerously-bypass-approvals-and-sandbox "$@"
