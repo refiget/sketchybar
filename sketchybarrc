@@ -1,0 +1,22 @@
+#!/bin/zsh
+set -eu
+export PATH=/opt/homebrew/bin:$PATH
+sketchybar --bar height=30 notch_display_height=32 y_offset=0 topmost=window show_in_fullscreen=on color=0x00000000 padding_left=16 padding_right=24 \
+  --default label.font="Chakra Petch:Medium:12.0" icon.font="Chakra Petch:Medium:12.0" \
+  --add event display_layout \
+  --add event space_order_changed \
+  --add event focused_window \
+  --add event input_source com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged \
+  --add item clock_status right --set clock_status drawing=off updates=on script="$CONFIG_DIR/plugins/clock" update_freq=30 \
+  --add item battery_status right --set battery_status drawing=off updates=on update_freq=60 script="$CONFIG_DIR/plugins/battery" \
+  --subscribe battery_status power_source_change system_woke \
+  --add item wechat_status right --set wechat_status drawing=off updates=on script="$CONFIG_DIR/plugins/wechat" update_freq=1 \
+  --subscribe wechat_status system_woke \
+  --add item wifi_status right --set wifi_status drawing=off updates=on script="$CONFIG_DIR/plugins/wifi" update_freq=30 \
+  --subscribe wifi_status wifi_change system_woke \
+  --add item notch_layout left --set notch_layout drawing=off updates=on script="$CONFIG_DIR/plugins/notch" \
+  --subscribe notch_layout display_change display_layout system_woke \
+  --add item window_list left \
+  --set window_list drawing=off updates=on script="$CONFIG_DIR/plugins/windows" \
+  --subscribe window_list space_change space_windows_change space_order_changed
+"$CONFIG_DIR/plugins/notch"

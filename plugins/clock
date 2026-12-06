@@ -1,0 +1,11 @@
+#!/bin/zsh -f
+set -eu
+export PATH="/opt/homebrew/bin:$PATH"
+stamp=$(LC_ALL=C /bin/date '+%a|%b %d|%H:%M|%u')
+IFS='|' read -r weekday month_day clock_text day_index <<< "$stamp"
+args=(--set '/^status[.][0-9][0-9]*[.]calendar$/' "label=$month_day"
+      --set '/^status[.][0-9][0-9]*[.]week$/' "label=$weekday" "background.image=${0:A:h:h}/icons/week/$day_index.png")
+for position in {0..4}; do
+  args+=(--set "/^status[.][0-9][0-9]*[.]clock${position}$/" "label=${clock_text[position+1]}")
+done
+sketchybar "${args[@]}"
