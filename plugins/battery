@@ -1,0 +1,59 @@
+#!/bin/zsh -f
+set -eu
+export PATH="/opt/homebrew/bin:$PATH"
+setopt pipefail
+cache="$HOME/Library/Caches/sketchybar"
+zmodload zsh/stat
+zstat -A renderer_version +mtime "${0:A:h}/menu-icon-pixels.m"
+icons="$cache/battery-icons/$renderer_version[1]"
+if [[ ${1:-} == cached-image ]]; then
+  if [[ -s "$icons/current" ]]; then
+    image="$icons/$(<"$icons/current")-$2.png"
+    [[ ! -s "$image" ]] || print -r -- "$image"
+  fi
+  exit 0
+fi
+mkdir -p "$icons"
+zmodload zsh/system
+: >> "$cache/battery.lock"
+zsystem flock -t 6 "$cache/battery.lock"
+
+state=$(pmset -g batt)
+if [[ $state != *InternalBattery* ]]; then
+  sketchybar --set '/^status[.][0-9][0-9]*[.]battery$/' drawing=off
+  print -r -- absent > "$icons/current.tmp"
+  mv "$icons/current.tmp" "$icons/current"
+  exit
+fi
+if [[ ! $state =~ '([0-9]+)%;[[:blank:]]*([^;]+);' ]]; then
+  print -u2 "Unrecognized battery status: $state"
+  exit 1
+fi
+percent=$match[1]
+phase=${match[2]//[^a-zA-Z]/}
+source=battery
+[[ $state == *"'AC Power'"* ]] && source=ac
+power=$(pmset -g | awk '$1 == "lowpowermode" || $1 == "powermode" {printf "%s%s", $1, $2}')
+appearance=$(defaults read -g AppleInterfaceStyle 2>/dev/null || print Light)
+key="$source-$phase-$percent-$power-$appearance"
+base="$icons/$key"
+if [[ ! -s "$base-16.png" || ! -s "$base-22.png" ]]; then
+  sketchybar --set '/^status[.][0-9][0-9]*[.]battery$/' drawing=on "label=$percent%"
+  "$CONFIG_DIR/plugins/menu-icon-pixels" Battery "$base-16.png" "$base-22.png" >/dev/null
+elif [[ ${SENDER:-} == routine && -f "$icons/current" && "$(<"$icons/current")" == "$key" ]]; then
+  exit
+fi
+
+items=("${(@f)$(sketchybar --query bar | jq -r '.items[]')}")
+args=()
+for name in ${(M)items:#status.<->.battery}; do
+  screen=${${name#status.}%.battery}
+  size=16
+  if (( ${items[(Ie)notch.$screen.nib]} )); then size=22; fi
+  args+=(--set "$name" drawing=on "icon.background.image=$base-$size.png" "label=$percent%")
+done
+if (( ${#args} )); then
+  sketchybar "${args[@]}"
+  print -r -- "$key" > "$icons/current.tmp"
+  mv "$icons/current.tmp" "$icons/current"
+fi

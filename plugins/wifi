@@ -1,0 +1,30 @@
+#!/bin/zsh -f
+set -eu
+export PATH="/opt/homebrew/bin:$PATH"
+cache="$HOME/Library/Caches/sketchybar"
+mkdir -p "$cache"
+zmodload zsh/system
+: >> "$cache/wifi.lock"
+zsystem flock -t 6 "$cache/wifi.lock"
+
+changed=$("$CONFIG_DIR/plugins/menu-icon-pixels" WiFi "$cache/wifi-16.png" "$cache/wifi-20.png")
+if [[ -z "$changed" && "${SENDER:-}" == routine ]]; then
+  exit 0
+fi
+items=$(sketchybar --query bar | jq -r '.items[] | select(test("^status\\.[0-9]+\\.wifi(16|20)$"))')
+for size in 16 20; do
+  names=(${(M)${(f)items}:#*.wifi${size}})
+  (( ${#names} )) || continue
+  base="$cache/wifi-$size"
+  icon="$base-a.png"
+  if [[ -L "$base-current" && "$(readlink "$base-current")" == "$icon" ]]; then
+    icon="$base-b.png"
+  fi
+  cp "$base.png" "$icon"
+  args=()
+  for name in "${names[@]}"; do
+    args+=(--set "$name" "background.image=$icon")
+  done
+  sketchybar "${args[@]}"
+  ln -sfn "$icon" "$base-current"
+done

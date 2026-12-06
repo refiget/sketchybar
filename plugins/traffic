@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+left = os.environ["NAME"]
+right = left.rsplit(".", 1)[0] + ".right"
+cache = Path.home() / "Library/Caches/sketchybar" / (left + ".traffic")
+cache.parent.mkdir(parents=True, exist_ok=True)
+route = subprocess.run(["/sbin/route", "-n", "get", "default"], capture_output=True, text=True)
+match = re.search(r"^\s*interface: (\S+)", route.stdout, re.M)
+rates = ["—", "—"]
+if match:
+    interface = match[1]
+    output = subprocess.check_output(["/usr/sbin/netstat", "-ibn", "-I", interface], text=True)
+    row = next(line.split() for line in output.splitlines() if "<Link#" in line)
+    received, sent = int(row[-5]), int(row[-2])
+    now = time.monotonic()
+    if cache.exists():
+        old_interface, start, rx, tx = json.loads(cache.read_text())
+        elapsed = now - start
+        if old_interface == interface and 0 < elapsed < 15 and received >= rx and sent >= tx:
+            for i, delta in enumerate((received - rx, sent - tx)):
+                speed = delta / elapsed / 1000
+                rates[i] = f"{speed:.0f} KB/s" if speed < 1000 else f"{speed / 1000:.1f} MB/s"
+    tmp = cache.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps([interface, now, received, sent]))
+    tmp.replace(cache)
+else:
+    cache.unlink(missing_ok=True)
+subprocess.run(["sketchybar", "--set", left, "label=↓ " + rates[0],
+                "--set", right, "label=↑ " + rates[1]], check=True)

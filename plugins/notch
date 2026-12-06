@@ -1,0 +1,184 @@
+#!/usr/bin/python3
+import fcntl
+import json
+import time
+import os
+import subprocess
+import sys
+from pathlib import Path
+from highlighter import HEIGHT, ICONS, WING, folio
+
+
+def query(*args):
+    data = subprocess.check_output(args, timeout=3)
+    if not data.strip() and args[0] == "sketchybar":
+        time.sleep(0.03)
+        data = subprocess.check_output(args, timeout=3)
+    return json.loads(data)
+
+
+def input_label():
+    return query("osascript", "-l", "JavaScript", "-e", """
+ObjC.import('Carbon')
+const source = $.TISCopyCurrentKeyboardInputSource()
+const prop = key => ObjC.deepUnwrap(ObjC.castRefToObject($.TISGetInputSourceProperty(source, key)))
+const id = prop($.kTISPropertyInputSourceID)
+const lang = prop($.kTISPropertyInputSourceLanguages)[0].split('-')[0]
+const labels = { en: 'En', zh: 'Zn' }
+JSON.stringify(id === 'com.apple.keylayout.ABC' ? 'En' : (labels[lang] || lang.toUpperCase()))
+""")
+
+
+def status_items(notched):
+    detail_font = f"label.font=Chakra Petch:Bold:{18 if notched else 16}"
+    cache = Path.home() / "Library/Caches/sketchybar"
+    state = cache / "wechat.state"
+    last_wechat = ICONS.parent / "wechat" / (state.read_text().strip() + ".png") if state.is_file() else None
+    yield "wechat", [
+        "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
+        f"width={64 if notched else 28}", f"background.image.scale={1.375 if notched else 1}",
+        "background.image.padding_left=6",
+        *([f"background.image={last_wechat}"] if last_wechat and last_wechat.is_file() else []),
+    ]
+    wifi_size = 20 if notched else 16
+    last_wifi = cache / f"wifi-{wifi_size}-current"
+    yield f"wifi{wifi_size}", [
+        "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
+        "background.image.scale=1", f"width={36 if notched else 30}",
+        f"background.image.padding_left={10 if notched else 8}",
+        *([f"background.image={last_wifi.resolve()}"] if last_wifi.is_file() else []),
+    ]
+    last_battery = subprocess.check_output(
+        [Path(__file__).with_name("battery"), "cached-image", "22" if notched else "16"],
+        text=True,
+    ).strip()
+    yield "battery", [
+        detail_font, f"width={76 if notched else 64}", "align=center", "label.color=0xffe5e9ed",
+        f"label.padding_left={5 if notched else 4}",
+        f"icon.width={24 if notched else 19}", "icon.background.drawing=on", "icon.background.color=0x00000000",
+        "icon.background.image.scale=1",
+        *([f"icon.background.image={last_battery}"] if last_battery else []),
+    ]
+    yield "week", [
+        "icon.drawing=off", "label.font=Chakra Petch:Bold:16", "label.color=0xffd6dbe0",
+        "label.align=center", f"label.width={36 if notched else 34}", f"label.y_offset={2 if notched else 0}",
+        "padding_right=3", "background.color=0x00000000", f"background.drawing={'on' if notched else 'off'}",
+        "background.image.scale=0.25", "background.image.padding_left=8", "background.image.y_offset=-9",
+    ]
+    yield "calendar", [
+        detail_font, "icon.drawing=off", "label.color=0xffd6dbe0", "label.align=left",
+        f"label.width={66 if notched else 59}", f"padding_right={8 if notched else 6}",
+    ]
+    time_font = f"label.font=Chakra Petch:Bold:{20 if notched else 17}"
+    digit, colon, end_padding = (14, 6, 10) if notched else (12, 5, 8)
+    for position, width in enumerate((digit, digit, colon, digit, digit)):
+        yield f"clock{position}", [
+            time_font, "icon.drawing=off", "label.align=center", f"label.color={'0xffdcea78' if notched else '0xfff6f8fa'}",
+            f"label.width={width}", f"padding_right={end_padding if position == 4 else 0}",
+        ]
+
+
+def refresh_layout():
+    screens = query("osascript", "-l", "JavaScript", "-e", """
+ObjC.import('AppKit')
+ObjC.import('CoreGraphics')
+const screens = $.NSScreen.screens
+const result = {}
+for (let i=0; i<screens.count; ++i) {
+    const s = screens.objectAtIndex(i)
+    const left = s.auxiliaryTopLeftArea
+    const right = s.auxiliaryTopRightArea
+    const id = s.deviceDescription.objectForKey('NSScreenNumber').intValue
+    result[id] = $.CGDisplayIsBuiltin(id) && left.size.width && right.size.width
+        ? [right.origin.x - left.origin.x - left.size.width, s.safeAreaInsets.top] : null
+}
+JSON.stringify(result)
+""")
+    displays = query("sketchybar", "--query", "displays")
+    existing = set(query("sketchybar", "--query", "bar")["items"])
+    wanted = set()
+    changes = []
+    new_status = False
+    for display in displays:
+        width, height = screens.get(str(display["DirectDisplayID"])) or (0, 0)
+        screen = display["arrangement-id"]
+        prefix = f"status.{screen}."
+        status = [(prefix + item, props) for item, props in status_items(bool(width))]
+        members = [name for name, _ in status if not name.endswith(".wechat")]
+        # SketchyBar inserts right-side items from the screen edge inward.
+        for name, props in reversed(status):
+            if name not in existing:
+                changes.extend(["--add", "item", name, "right"])
+                new_status = True
+            changes.extend(["--set", name, f"display={screen}", *props])
+        frame = prefix + "frame"
+        current_members = query("sketchybar", "--query", frame)["bracket"] if frame in existing else []
+        if current_members != members:
+            if frame in existing:
+                changes.extend(["--remove", frame])
+            changes.extend(["--add", "bracket", frame, *members, "--reorder", *reversed(members)])
+        changes.extend(["--set", frame, f"display={screen}", "background.drawing=on",
+                        f"background.color={'0x00000000' if width else '0xeb202329'}", f"background.height={32 if width else 26}",
+                        "background.corner_radius=6"])
+        wanted.update(name for name, _ in status)
+        wanted.add(frame)
+        if not width:
+            continue
+        anchor = f"notch.{screen}.paper"
+        wanted.add(anchor)
+        if anchor not in existing:
+            changes.extend(["--add", "item", anchor, "left"])
+        changes.extend(["--move", anchor, "before", "clock_status"])
+        image = folio(round(display["frame"]["w"]) - 32, round(height))
+        changes.extend(["--set", anchor, f"display={screen}", "width=0", "icon.drawing=off", "label.drawing=off",
+                        "background.drawing=on", "background.color=0x00000000", f"background.image={image}"])
+        scale = height / HEIGHT
+        wing = round(WING * scale)
+        changes.extend(["--bar", f"notch_display_height={round(height)}"])
+        for part, length in (("nib", wing), ("barrel", round(width)), ("cap", wing)):
+            name = f"notch.{screen}.{part}"
+            wanted.add(name)
+            new = name not in existing
+            if new:
+                changes.extend(["--add", "item", name, "center"])
+            changes.extend(["--set", name, f"display={screen}", f"width={length}", "icon.drawing=off",
+                            "background.drawing=on"])
+            if part == "barrel":
+                changes.extend(["background.color=0xff000000", f"background.height={round(height)}",
+                                f"label.width={length}", "label.drawing=on", "updates=off"])
+                continue
+            changes.extend(["background.color=0x00000000", f"background.image.scale={scale / 2}"])
+            if part == "cap":
+                changes.extend([f"background.image={ICONS / 'cap.png'}", "background.image.padding_left=0",
+                                "align=left", "label.drawing=on", f"label={input_label()}", "label.align=center",
+                                f"label.width={round(72 * scale)}", f"label.y_offset={round(3 * scale)}", "label.color=0xff262d17",
+                                f"label.font=Chakra Petch:Bold:{12 * scale}", "label.shadow.drawing=on",
+                                "label.shadow.color=0xff262d17", "label.shadow.angle=35", "label.shadow.distance=1", "updates=on",
+                                f"script={Path(__file__).resolve()} input", "--subscribe", name, "input_source"])
+            else:
+                if new:
+                    changes.append(f"background.image={ICONS / 'nib.png'}")
+                changes.extend(["label.drawing=off", "updates=off"])
+    for name in existing - wanted:
+        if name.startswith(("notch.", "status.")):
+            changes.extend(["--remove", name])
+    if changes:
+        subprocess.run(["sketchybar", *changes], check=True)
+    return new_status
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["input"]:
+        subprocess.run(["sketchybar", "--set", os.environ["NAME"], "label=" + input_label()], check=True)
+    else:
+        # Wake and display notifications can arrive before the first layout has finished.
+        with open(__file__, "rb") as layout:
+            fcntl.flock(layout, fcntl.LOCK_EX)
+            new_status = refresh_layout()
+        plugins = ["windows"]
+        if new_status:
+            plugins.extend(("clock", "battery", "wifi", "wechat"))
+        children = [(plugin, subprocess.Popen([Path(__file__).with_name(plugin)])) for plugin in plugins]
+        failed = [plugin for plugin, child in children if child.wait()]
+        if failed:
+            sys.exit("SketchyBar update failed: " + ", ".join(failed))

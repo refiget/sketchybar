@@ -1,0 +1,63 @@
+#!/bin/zsh -f
+set -eu
+export PATH="/opt/homebrew/bin:$PATH"
+cache="$HOME/Library/Caches/sketchybar"
+state_file="$cache/wechat.state"
+item='/^status[.][0-9][0-9]*[.]wechat$/'
+mkdir -p "$cache"
+zmodload zsh/system
+zmodload zsh/stat
+zmodload zsh/datetime
+: >> "$cache/wechat.lock"
+if [[ ${SENDER:-} == routine ]]; then
+  zsystem flock -t 0 "$cache/wechat.lock" 2>/dev/null || exit 0
+else
+  zsystem flock -t 6 "$cache/wechat.lock"
+fi
+previous=''
+[[ ! -s "$state_file" ]] || previous=$(<"$state_file")
+if [[ ${SENDER:-} != routine && -n "$previous" ]]; then
+  sketchybar --set "$item" "background.image=$CONFIG_DIR/icons/wechat/$previous.png"
+fi
+probe="$cache/wechat-menu"
+source_file="$CONFIG_DIR/plugins/wechat-menu.m"
+if [[ ! -x "$probe" || "$source_file" -nt "$probe" ]]; then
+  clang -O2 -fobjc-arc -framework AppKit -framework CoreGraphics "$source_file" -o "$probe.build"
+  mv "$probe.build" "$probe"
+fi
+show_state() {
+  [[ -n "$1" && "$1" != "$previous" ]] || return 0
+  sketchybar --set "$item" "background.image=$CONFIG_DIR/icons/wechat/$1.png"
+  print -r -- "$1" > "$state_file"
+  previous="$1"
+}
+
+frame=$("$probe")
+if [[ $frame == offline ]]; then
+  show_state offline
+  exit 0
+fi
+
+sample="$cache/wechat-$frame.state"
+attempt="$cache/wechat-$frame.sampled"
+if [[ -s "$sample" ]]; then
+  show_state "$(<"$sample")"
+fi
+
+# An unread dot can change without resizing the menu item.
+interval=5
+if [[ -s "$attempt" ]]; then
+  interval=$(<"$attempt")
+  zstat -A sampled +mtime "$attempt"
+  age=$(( EPOCHSECONDS - sampled[1] ))
+  (( age < 0 || age >= interval )) || exit 0
+fi
+if ! state=$("$CONFIG_DIR/plugins/menu-icon-pixels" WeChat); then
+  print -r -- "$(( interval < 15 ? interval * 2 : 30 ))" > "$attempt"
+  exit 1
+fi
+print -r -- 5 > "$attempt"
+current_frame=$("$probe")
+[[ "$current_frame" == "$frame" ]] || exit 0
+print -r -- "$state" > "$sample"
+show_state "$state"
