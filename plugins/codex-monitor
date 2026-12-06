@@ -1,0 +1,130 @@
+#!/usr/bin/python3
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = Path.home() / "Library/Caches/sketchybar"
+BAR = "/opt/homebrew/bin/sketchybar"
+STATES = {"idle": ("✓", "0xff287844"), "working": ("…", "0xff30343a"), "ask": ("?", "0xff875019")}
+SLOT = 26
+
+
+def bar(*args):
+    return subprocess.check_output([BAR, *args], text=True)
+
+
+def hook(db, pid):
+    event = json.load(sys.stdin)
+    name = event["hook_event_name"]
+    if name == "SessionStart":
+        if event.get("source") != "compact":
+            db.execute("update instances set session=?, state='idle' where pid=?",
+                       (event["session_id"], pid))
+        return
+    state = {"UserPromptSubmit": "working", "PermissionRequest": "ask", "Interrupt": "ask",
+             "PostToolUse": "working", "PreToolUse": "working"}.get(name)
+    if name == "PreToolUse" and "request_user_input" in event.get("tool_name", ""):
+        state = "ask"
+    if name == "Stop":
+        message = (event.get("last_assistant_message") or "").rstrip()
+        state = "ask" if message.endswith(("?", "？")) else "idle"
+    if state:
+        db.execute("update instances set state=? where pid=? and session=?",
+                   (state, pid, event["session_id"]))
+
+
+def render(db):
+    items = set(json.loads(bar("--query", "bar"))["items"])
+    rows = db.execute("select pid,state,location from instances order by started").fetchall()
+    live = []
+    for pid, state, location in rows:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            db.execute("delete from instances where pid=?", (pid,))
+        else:
+            live.append((pid, state, location))
+    wanted = set()
+    args = []
+    entering = []
+    colors = {}
+    for cap in sorted(i for i in items if i.startswith("notch.") and i.endswith(".cap")):
+        screen = cap.split(".")[1]
+        wechat = f"status.{screen}.wechat"
+        def rect(name):
+            return json.loads(bar("--query", name))["bounding_rects"].get("display-" + screen)
+        left, right = rect(cap), rect(wechat)
+        if not left or not right:
+            continue
+        capacity = max(0, int((right["origin"][0]-left["origin"][0]-left["size"][0]) // SLOT)-1)
+        entry = f"codex.{screen}.entry"
+        wanted.add(entry)
+        if entry not in items:
+            args += ["--add", "item", entry, "right", "--set", entry, "width=26", f"display={screen}",
+                     "icon.drawing=off", "label.drawing=off","background.drawing=on",
+                     "background.color=0x00000000", f"background.image={ROOT}/icons/openai.png",
+                     "background.image.scale=0.5", f"click_script={BAR} --set {entry} popup.drawing=toggle"]
+        order = [wechat, entry]
+        for index, (pid, state, location) in enumerate(reversed(live)):
+            symbol, color = STATES[state]
+            row = f"codex.{screen}.row.{pid}"
+            wanted.add(row)
+            if row not in items:
+                args += ["--add", "item", row, "popup." + entry]
+            args += ["--set", row, "icon="+symbol, "icon.color="+color, "label="+location]
+            if index >= capacity:
+                continue
+            item = f"codex.{screen}.instance.{pid}"
+            wanted.add(item)
+            order.append(item)
+            if item not in items:
+                args += ["--add", "item", item, "right", "--set", item, f"display={screen}", "width=26",
+                         "label.drawing=off", "icon.width=22", "icon.align=center", "icon.font=Helvetica Neue:Bold:22"]
+                entering.append(item)
+            colors[item] = color
+            args += ["--set", item, "icon="+symbol, "icon.color="+("0x00000000" if item in entering else color)]
+        for previous, item in zip(order, order[1:]):
+            args += ["--move", item, "after", previous]
+    stale = sorted(i for i in items-wanted if i.startswith("codex."))
+    fading = [i for i in stale if ".instance." in i]
+    if fading:
+        bar("--animate", "linear", "8", *[v for i in fading for v in ("--set", i, "icon.color=0x00000000")])
+        time.sleep(0.14)
+    for item in sorted(stale, key=lambda i: i.endswith(".entry")):
+        args += ["--remove", item]
+    if args:
+        bar(*args)
+    if entering:
+        bar("--animate", "linear", "8", *[v for i in entering for v in ("--set", i, "icon.color="+colors[i])])
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv)>1 else "render"
+    pid = int(os.environ.get("SKETCHYBAR_CODEX_INSTANCE", "0"))
+    if mode == "hook" and not pid:
+        return
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(CACHE/"codex-monitor.sqlite") as db:
+        db.execute("create table if not exists instances(pid integer primary key, started integer, state text, location text, session text)")
+        if mode == "start":
+            location = os.getcwd()
+            if os.environ.get("TMUX_PANE"):
+                location = subprocess.check_output(["tmux","display-message","-p","-t",os.environ["TMUX_PANE"],
+                                                    "#{session_name}:#{window_index}.#{pane_index} #{pane_current_path}"],text=True).strip()
+            db.execute("insert or replace into instances values(?,?,?,?,null)", (pid,time.time_ns(),"idle",location))
+        elif mode == "hook":
+            hook(db,pid)
+        else:
+            import fcntl
+            with open(__file__, "rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                render(db)
+
+
+if __name__ == "__main__":
+    main()
