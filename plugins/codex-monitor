@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -32,20 +33,40 @@ def hook(db, pid):
         state = "ask"
     if name == "Stop":
         message = (event.get("last_assistant_message") or "").rstrip()
-        state = "ask" if message.endswith(("?", "？")) else "idle"
+        asks = re.search(r"(?:[?？][\s*_)）]*$|(?:请(?:告诉|确认|选择|提供|回复)|please (?:confirm|choose|provide|clarify))[^。.!！\n]*[。.!！]?\s*$)", message, re.I)
+        state = "ask" if asks or not message else "idle"
     if state:
-        db.execute("update instances set state=? where pid=? and session=?",
+        db.execute("update instances set state=? where pid=? and (session=? or session is null)",
                    (state, pid, event["session_id"]))
 
 
 def render(db):
     items = set(json.loads(bar("--query", "bar"))["items"])
-    rows = db.execute("select pid,state,location from instances order by started").fetchall()
+    processes = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o",
+                                         "pid=,ppid=,tty=,lstart=,comm="], text=True)
+    processes = {int(fields[0]): fields for line in processes.splitlines()
+                 if len(fields := line.split(None, 8)) == 9}
+    # Include terminals already open when the monitor was installed.
+    for pid, fields in processes.items():
+        parent = processes.get(int(fields[1]))
+        if not parent or Path(parent[8]).name.lstrip("-") != "zsh" or fields[2] == "??":
+            continue
+        if Path(fields[8]).name != "codex":
+            continue
+        existing = db.execute("select birth from instances where pid=?", (pid,)).fetchone()
+        birth = " ".join(fields[3:8])
+        if existing == (birth,):
+            continue
+        args = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True).stdout.split()
+        if not args or not interactive(args[1:]):
+            continue
+        started = int(time.mktime(time.strptime(birth, "%a %b %d %H:%M:%S %Y")) * 1e9)
+        register(db, pid, started, birth, fields[2])
     live = []
-    for pid, state, location in rows:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+    for pid, state, location, birth in db.execute(
+            "select pid,state,location,birth from instances order by started,pid").fetchall():
+        fields = processes.get(pid)
+        if not fields or (birth and birth != " ".join(fields[3:8])):
             db.execute("delete from instances where pid=?", (pid,))
         else:
             live.append((pid, state, location))
@@ -103,21 +124,63 @@ def render(db):
         bar("--animate", "linear", "8", *[v for i in entering for v in ("--set", i, "icon.color="+colors[i])])
 
 
+def interactive(args):
+    options = iter(args)
+    for arg in options:
+        if arg in ("-c", "--config", "-m", "--model", "-p", "--profile", "-C", "--cd", "--enable",
+                   "--disable", "--add-dir", "-s", "--sandbox", "-a", "--ask-for-approval", "-i", "--image"):
+            next(options, None)
+        elif arg in ("--help", "-h", "-V", "--version"):
+            return False
+        elif not arg.startswith("-"):
+            return arg not in "exec e review login logout mcp plugin app-server remote-control app completion update doctor sandbox debug apply a queue archive delete unarchive cloud exec-server features help migrate-rollouts migrate-nfs-db".split()
+    return True
+
+
+def register(db, pid, started, birth, tty):
+    location = tty
+    panes = subprocess.run(["/opt/homebrew/bin/tmux", "list-panes", "-a", "-F",
+                            "#{pane_tty} #{session_name}:#{window_index}.#{pane_index} #{pane_current_path}"],
+                           capture_output=True, text=True)
+    for line in panes.stdout.splitlines():
+        device, _, path = line.partition(" ")
+        if device == "/dev/" + tty:
+            location = path
+            break
+    else:
+        cwd = subprocess.run(["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+                             capture_output=True, text=True)
+        location = next((line[1:] for line in cwd.stdout.splitlines() if line.startswith("n")), tty)
+    db.execute("insert or replace into instances(pid,started,state,location,birth) values(?,?,?,?,?)",
+               (pid, started, "idle", location, birth))
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv)>1 else "render"
     pid = int(os.environ.get("SKETCHYBAR_CODEX_INSTANCE", "0"))
-    if mode == "hook" and not pid:
-        return
     CACHE.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(CACHE/"codex-monitor.sqlite") as db:
         db.execute("create table if not exists instances(pid integer primary key, started integer, state text, location text, session text)")
+        if "birth" not in [r[1] for r in db.execute("pragma table_info(instances)")]:
+            db.execute("alter table instances add column birth text")
         if mode == "start":
-            location = os.getcwd()
-            if os.environ.get("TMUX_PANE"):
-                location = subprocess.check_output(["tmux","display-message","-p","-t",os.environ["TMUX_PANE"],
-                                                    "#{session_name}:#{window_index}.#{pane_index} #{pane_current_path}"],text=True).strip()
-            db.execute("insert or replace into instances values(?,?,?,?,null)", (pid,time.time_ns(),"idle",location))
+            if not interactive(sys.argv[2:]):
+                return
+            fields = subprocess.check_output(["ps", "-p", str(pid), "-o", "tty=,lstart="], text=True).split()
+            register(db, pid, time.time_ns(), " ".join(fields[1:]), fields[0])
         elif mode == "hook":
+            if not pid:
+                parent = os.getppid()
+                while parent > 1:
+                    if db.execute("select 1 from instances where pid=?", (parent,)).fetchone():
+                        pid = parent
+                        break
+                    result = subprocess.run(["ps", "-p", str(parent), "-o", "ppid="], capture_output=True, text=True)
+                    if not result.stdout.strip():
+                        break
+                    parent = int(result.stdout)
+            if not pid:
+                return
             hook(db,pid)
         else:
             import fcntl
