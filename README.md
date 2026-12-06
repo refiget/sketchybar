@@ -1,55 +1,53 @@
 # SketchyBar
 
+English · [简体中文](README.zh-CN.md)
 
+![Built-in display showing Space tabs and a yellow highlighter stroke on plain paper on the left, with the input source on the pen cap and the WeChat icon on graph paper on the right](previews/right-grid-paper.png)
 
-![内建屏实拍：左侧素纸上的 Space 页签与黄色笔迹，右侧网格纸上的输入法笔帽和微信图标](previews/right-grid-paper.png)
+## Setup
 
-## 使用这套配置
+1. Place this directory at `~/.config/sketchybar/`. Keep `sketchybarrc` and the plugins executable. See [Dependencies and maintenance](#dependencies-and-maintenance) for software, fonts, and permissions.
+2. The Space tabs read window data from yabai. To reproduce focus handling, empty Space reordering, and keyboard shortcuts, you also need the companion `~/.config/yabai/` configuration and the **Yabai Keys** macro group for Keyboard Maestro. The lavender window borders have their own configuration in `~/.config/borders/`.
+3. Start yabai first. Run `brew services start sketchybar` to start the bar for the first time, or `sketchybar --reload` to load the configuration into a running bar. Run `./preview --open` to capture the bar and open the image.
 
-1. 将本目录放在 `~/.config/sketchybar/`，保留 `sketchybarrc` 和插件的可执行权限。所需软件、字体和权限见“本机依赖与维护”。
-2. Space 页签读取 yabai 的窗口数据。若要复现焦点事件、空 Space 重排和快捷键，还需配套的 `~/.config/yabai/` 配置及 Keyboard Maestro 的 **Yabai Keys** 宏组。淡紫色窗口边框由 `~/.config/borders/` 单独配置。
-3. 先启动 yabai。首次启动菜单栏时，运行 `brew services start sketchybar`。菜单栏已在运行时，用 `sketchybar --reload` 加载配置。运行 `./preview --open` 可以截下当前菜单栏并打开图片。
+## Where to make changes
 
-## 配置入口
-
-| 想改什么 | 文件 | 实际职责 |
+| What to change | File | What it controls |
 |---|---|---|
-| 菜单栏全局设置、刷新周期 | [sketchybarrc](sketchybarrc) | 定义栏高、事件和后台更新项，最后调用显示器布局脚本 |
-| 笔身、笔帽、输入法、右侧间距 | [plugins/notch](plugins/notch) | 按显示器创建组件，读取内建屏刘海两侧可用区域，选择图标大小 |
-| Space、应用图标、聚焦标题 | [plugins/windows](plugins/windows) | 同一个应用在每个 Space 只显示一次。高亮当前页签，显示聚焦窗口的图标，标题过长时截断 |
-| 纸面、斜角页签、固定笔迹 | [plugins/highlighter.py](plugins/highlighter.py) | 按尺寸生成并缓存像素背景。应用图标另画在前景 |
-| Space 切换、空位重排 | [../yabai/spaces.py](../yabai/spaces.py) | Keyboard Maestro 的切换宏和 yabai 后台事件共用此入口 |
-| 窗口规则、预留高度、事件注册 | [../yabai/yabairc](../yabai/yabairc) | BSP 平铺、浮动例外、显示器与窗口事件 |
-| 窗口边框 | [../borders/bordersrc](../borders/bordersrc) | 当前窗口为 3 pt 淡紫色圆角边框，非活动窗口边框透明 |
+| Bar settings and refresh intervals | [sketchybarrc](sketchybarrc) | Sets the bar height, registers events and background items, then calls the display layout script. |
+| Pen body, cap, input source, and right-side spacing | [plugins/notch](plugins/notch) | Creates items per display and chooses icon sizes based on the available space on either side of the built-in display’s notch. |
+| Spaces, app icons, and the focused window title | [plugins/windows](plugins/windows) | Shows each app once per Space, highlights the active tab, and displays the focused window’s icon and truncated title. |
+| Paper, angled tabs, and the fixed highlighter stroke | [plugins/highlighter.py](plugins/highlighter.py) | Generates and caches pixel backgrounds by size. App icons are drawn in the foreground. |
+| Space switching and empty Space reordering | `~/.config/yabai/spaces.py` | Handles both Keyboard Maestro switching macros and yabai background events. |
+| Window rules, reserved space, and event registration | `~/.config/yabai/yabairc` | Configures BSP tiling, floating exceptions, and display and window events. |
+| Window borders | `~/.config/borders/bordersrc` | Gives the active window a rounded, 3 pt lavender border. Inactive borders are transparent. |
 
-[previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[presets](presets) 存放此前的放映机和机车归档。Things、音乐和文件传输只出现在设计示例里。
+[Previews](previews) contains screenshots from the live bar and HTML mockups with static data. [Presets](presets) contains archived projector and locomotive designs. Things, music, and file transfers appear only in the design mockups.
 
-## 导出当前样式
+## Capture the live bar
 
-运行 `~/.config/sketchybar/preview --open` 截取当前显示的整栏并打开 PNG。默认保存到配置目录的 `previews/`，文件名带时间。画面会包含当时可见的窗口标题和状态图标。
+Run `~/.config/sketchybar/preview --open` to capture the full bar and open the PNG. The script saves timestamped images in `previews/` by default. Each capture includes the window title and status icons visible at that moment.
 
-要把图片存到桌面，运行 `~/.config/sketchybar/preview ~/Desktop/sketchybar.png`。用 `--display 2` 选择第二块屏幕，编号见 `sketchybar --query displays` 的 `arrangement-id`。截图需要屏幕录制权限。
+To save to the desktop, run `~/.config/sketchybar/preview ~/Desktop/sketchybar.png`. Use `--display 2` for the second display. Display numbers correspond to the `arrangement-id` values in `sketchybar --query displays`. Capturing the bar requires Screen Recording permission.
 
+## Right-side items
 
-
-## 右侧组件与更新时机
-
-| 组件 | 数据来源和刷新 | 可见行为 |
+| Item | Data source and refresh | What you see |
 |---|---|---|
-| [微信](plugins/wechat) | 每秒查询微信菜单栏项目的窗口编号和尺寸。编号和尺寸都与记录相符时，可以沿用缓存。红点出现或消失时，图标大小可能不变，因此通常每 5 秒重新取图确认。连续取图失败时，间隔最长会延至 30 秒 | 绿色表示没有消息提示，系统图标出现未读数字或红点时，微信图标右上角就亮红点。灰色只表示系统菜单栏里找不到微信图标，登录状态仍需到微信里确认 |
-| [Wi‑Fi](plugins/wifi) | 从控制中心的 WiFi 菜单栏项目取图，每 30 秒刷新一次，切换网络或唤醒时也会刷新 | 将系统图标转成像素图，热点图标也沿用系统样式 |
-| [电池](plugins/battery) | 用 `pmset -g batt` 读取电量，每 60 秒更新一次，供电变化或唤醒时也会更新。第一次遇到某种状态组合时才采集对应的系统图标 | 缓存按供电来源、充电阶段、电量、电源模式和外观区分。内建刘海屏用 22 px，普通屏用 16 px。即使新图采集失败，百分比仍可先更新 |
-| [时钟](plugins/clock) | 每 30 秒读取本地时间，日期格式使用 C locale | 英文星期和月份，24 小时制。每个数字占固定宽度，换分钟时整栏不会挪动。系统时间进入下一分钟时，菜单栏可能要到下次刷新才跟着变 |
+| [WeChat](plugins/wechat) | Checks the menu bar item’s window ID and dimensions every second. Matching values allow the plugin to reuse its cache. An unread badge can change without resizing the icon, so the plugin normally takes a fresh capture every 5 seconds. After repeated failures, the interval can grow to 30 seconds. | Green means there is no message alert. An unread count or red dot on the system icon adds a red dot to the upper-right corner of the bar icon. Gray means the plugin could not find the menu bar icon. Check WeChat itself for login status. |
+| [Wi-Fi](plugins/wifi) | Captures the Wi-Fi menu bar item from Control Center every 30 seconds and after a network change or wake. | A pixel rendering of the system icon, including its hotspot variant. |
+| [Battery](plugins/battery) | Reads the charge level with `pmset -g batt` every 60 seconds and after a power source change or wake. Captures the system icon the first time it encounters a particular combination of states. | The cache distinguishes power source, charging stage, charge level, power mode, and appearance. Icons are 22 px on the built-in notched display and 16 px on standard displays. The percentage can update even if a new icon capture fails. |
+| [Clock](plugins/clock) | Reads local time every 30 seconds and formats the date using the C locale. | English weekday and month names with a 24-hour clock. Fixed-width digits keep the bar steady when the minute changes. A new minute may appear at the next refresh. |
 
-系统图标采集使用 ScreenCaptureKit，需要屏幕录制权限。菜单栏自动隐藏、电脑刚从睡眠中唤醒或权限异常时，取图可能超时，也可能只取到透明画面。这时会继续显示上一次取到的图标。第一次取图就失败时，对应位置可能暂时空白。微信插件只看菜单栏图标，不读取消息正文。
+System icon capture uses ScreenCaptureKit and requires Screen Recording permission. If the menu bar is hidden, the Mac has just woken up, or permissions are misconfigured, a capture may time out or return a transparent image. The bar keeps the last successful icon. If the first capture fails, the space may stay blank. The WeChat plugin reads only the menu bar icon and never accesses message text.
 
-## 本机依赖与维护
+## Dependencies and maintenance
 
-本机是 Apple Silicon Mac，Homebrew 装在 `/opt/homebrew`。已核对的软件和字体包括 SketchyBar 2.24.1、yabai 7.1.25、JankyBorders、Keyboard Maestro 和 Chakra Petch Medium / Bold。脚本用到 zsh、系统 Python 3、jq 和 Apple 命令行开发工具。首次使用原生图标工具时，脚本会用 clang 编译；源码更新后会重新编译。部分脚本直接引用 Homebrew 的绝对路径。
+This setup runs on an Apple Silicon Mac with Homebrew at `/opt/homebrew`. The local setup was checked with SketchyBar 2.24.1, yabai 7.1.25, JankyBorders, Keyboard Maestro, and Chakra Petch Medium and Bold. The scripts use zsh, the system Python 3, jq, and Apple’s Command Line Tools. They compile the native icon helpers with clang on first use and rebuild them when the source changes. Some scripts use absolute Homebrew paths.
 
-yabai 需要辅助功能权限。配置在启动及 Dock 重启时执行 `sudo -n /opt/homebrew/bin/yabai --load-sa`，依赖本机对这条命令的免密授权和可用的 scripting addition。新机器上的系统权限、字体和 Keyboard Maestro 宏均需独立配置。
+yabai needs Accessibility permission. On startup and whenever the Dock restarts, the configuration runs `sudo -n /opt/homebrew/bin/yabai --load-sa`. This requires a working scripting addition and passwordless sudo for that command. On a new Mac, configure system permissions, fonts, and Keyboard Maestro macros separately.
 
-SketchyBar 和 Borders 由 Homebrew 管理，yabai 有自己的 launchd 服务。下面前五条命令用来查状态，最后一条会重载菜单栏。
+Homebrew manages SketchyBar and Borders. yabai runs as a separate launchd service. The first five commands below inspect the current state. The last reloads the bar.
 
 ```sh
 brew services list
@@ -60,16 +58,16 @@ sketchybar --query bar
 sketchybar --reload
 ```
 
-修改 `sketchybarrc` 后需要重载菜单栏。修改 `yabairc` 后可用 `yabai --restart-service` 重新运行配置。只改 `spaces.py`，下次触发宏就会用到新代码。改完边框样式，运行 `~/.config/borders/bordersrc` 即可生效。
+Reload the bar after editing `sketchybarrc`. After editing `yabairc`, run `yabai --restart-service` to run the configuration again. Changes to `spaces.py` take effect the next time a macro calls it. To apply border changes, run `~/.config/borders/bordersrc`.
 
-运行缓存集中在 `~/Library/Caches/sketchybar/`，包括应用像素图标、笔迹与页签、最近一次成功采集的系统图标、原生助手和 `space-tabs.json`。Space 切换和后台整理另外共用 `~/Library/Caches/yabai-spaces.lock`。某个图标显示异常时，先查对应的菜单栏项目和错误日志。保留缓存，可以对照该项目加载的图片和屏幕上实际显示的图标。
+Runtime files live in `~/Library/Caches/sketchybar/`, including pixel app icons, strokes and tabs, the last successful system icon captures, native helpers, and `space-tabs.json`. Space switching and background reordering share a separate lock at `~/Library/Caches/yabai-spaces.lock`. If an icon looks wrong, inspect the corresponding bar item and its error log. Keeping the cache lets you compare the loaded image with the icon on screen.
 
 ```sh
-# 名称中的 1 是 SketchyBar 的显示器排列编号，可从 --query displays 查到。
+# The 1 in each item name is the display arrangement ID from --query displays.
 sketchybar --query status.1.wechat
 sketchybar --query status.1.battery
 tail -n 40 /opt/homebrew/var/log/sketchybar/sketchybar.err.log
 tail -n 40 "/tmp/yabai_${USER}.err.log"
 ```
 
-截至 2026‑12‑05，已在本机内建屏核对服务、宏绑定、整栏重载、页签和状态图标。切换 Space 的实测耗时随系统负载变化。外接屏热插拔和微信登录、退出的完整流程还需要实机验证。
+As of December 5, 2026, the services, macro bindings, full bar reload, tabs, and status icons had been checked on the built-in display. Space switching times vary with system load. External display hot-plugging and the full WeChat sign-in and sign-out cycle still need verification on hardware.
