@@ -1,4 +1,4 @@
-# 荧光笔菜单栏 · SketchyBar × yabai
+# SketchyBar
 
 
 
