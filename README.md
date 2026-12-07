@@ -26,7 +26,7 @@ Click the OpenAI logo to see every worker and working directory in launch order,
 
 [![All 20 conveyor workers, labeled with their artwork IDs](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
 
-[Monitor and state details (Chinese)](docs/codex-monitor.md)
+[Worker states, Rex integration, and tmux hook configuration (Chinese)](docs/codex-monitor.md)
 
 Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/codex-monitor). The [showcase GIFs](previews/codex-monitor) and [earlier art studies](presets/codex-monitor) are stored separately.
 
@@ -49,6 +49,10 @@ Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/co
 | Window borders | `~/.config/borders/bordersrc` | Gives the active window a rounded, 3 pt lavender border. Inactive borders are transparent. |
 
 [Previews](previews) contains screenshots from the live bar and HTML mockups with static data. [Icons](icons) holds the artwork used by the current bar and its editable sources. [Presets](presets) holds unused alternatives and earlier designs, including the projector, locomotive, and previous icon sets. Things, music, and file transfers appear only in the design mockups.
+
+For a repeatable four-worker review, run `./preview --workers --open`. The leftmost worker goes from idle to working and then leaves. The page displays each 74 × 60 pixel slot at 37 × 30 CSS pixels. To export the same scene, run `./preview --workers /tmp/workers.gif`.
+
+After switching displays, run `./tools/check-layout` to check the live WeChat, Wi-Fi and battery bounds on each screen. After moving artwork, run `./tools/check-assets` to check local README and preview links and decode the numbered worker and animation assets.
 
 ## Capture the live bar
 

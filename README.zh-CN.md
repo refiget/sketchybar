@@ -26,7 +26,7 @@
 
 [![传送带的 20 名员工，图下编号对应原画文件名](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
 
-[查看监控与状态说明](docs/codex-monitor.md)
+[查看工位状态、Rex 接入与 tmux Hook 配置位置](docs/codex-monitor.md)
 
 [员工原画与传送带素材](icons/codex-monitor)、[展示 GIF](previews/codex-monitor) 和[早期设计稿](presets/codex-monitor) 可分别浏览。
 
@@ -49,6 +49,10 @@
 | 窗口边框 | [../borders/bordersrc](../borders/bordersrc) | 当前窗口为 3 pt 淡紫色圆角边框，非活动窗口边框透明 |
 
 [previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[icons](icons) 存放当前菜单栏使用的素材及其可编辑源稿。[presets](presets) 存放待用素材和历史设计，包括旧图标、放映机和机车方案。Things、音乐和文件传输只出现在设计示例里。
+
+运行 `./preview --workers --open` 可审核固定四人场景。最左侧员工从空闲进入工作，随后被夹走。每个工位用 74 × 60 像素渲染，在审核页按 37 × 30 CSS 像素显示。用 `./preview --workers /tmp/workers.gif` 可导出同一场景。
+
+切换显示器后，运行 `./tools/check-layout` 检查各屏幕上微信、Wi-Fi、电池的实际边界。迁移素材后，运行 `./tools/check-assets` 检查 README 和预览页中的本地链接，并读取按编号加载的员工原画和动画帧。
 
 ## 导出当前样式
 

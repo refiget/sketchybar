@@ -1,6 +1,6 @@
 # 网格纸上的 Codex 实例监控
 
-设计范围是本机所有从 zsh 启动的交互式 Codex CLI。切换 macOS Space 后仍显示同一组实例。每个实例对应一个 SketchyBar item，启动时淡入，退出时淡出。[实例身份的设计决定](adr/0001-codex-cli-instance.md)
+设计范围是本机所有从 zsh 启动的交互式 Codex CLI。切换 macOS Space 后仍显示同一组实例。监控按 CLI 的 PID 和启动时间识别员工，卡片共用每屏的传送带画面。[实例身份的设计决定](adr/0001-codex-cli-instance.md)
 
 ## 动画预览
 
@@ -22,9 +22,30 @@
 
 | 状态 | 卡片图案 | 含义 |
 | --- | --- | --- |
+| 未绑定 | 卡片左上角显示三个点 | 已发现 CLI，Rex 和 Hook 暂时都没有可归属到该进程的状态。 |
 | 完成（空闲） | 原色工友，静止 | 刚启动或本轮已完成，可以接下一条任务。 |
 | 工作中 | 琥珀黄工位牌，人物静止，脚下的黄黑斜纹向左移动 | 正在处理任务。 |
 | 询问 | 浅色气泡内的深红色大问号（`#AE1825`），居中替代工友 | 等待审批、选择或回答。普通文字追问按末条回复识别。手动中断、空回复或普通结束显示静止员工。 |
+
+### Rex、Codex Hook 与 tmux
+
+直接运行 `codex` 或 `codex resume` 即可。员工身份跟随 CLI 进程。监控无需专用 zsh alias。
+
+- **Rex 窗格**：Codex 通过 OSC 7501 向 Rex 上报状态。[监控脚本](../plugins/codex-monitor) 的 `worker_state()` 调用 `rex block call … program_status`，用返回的 PID 和进程名匹配员工。`working` 显示黄牌，`blocked` 显示问号，`done` 或 `idle` 恢复原色；已绑定会话若仍在等回复，保留问号。即使使用默认共享 daemon，这条路径也能独立工作。
+- **Codex Hook**：事件订阅在用户配置 `~/.codex/hooks.json`，处理入口是 `plugins/codex-monitor hook`。这些事件按 `session_id` 记录，适用于不同终端。如果能从 Hook 的进程祖先确认 CLI（例如显式使用官方 `--no-daemon`），监控会绑定实例。共享 daemon 下 Hook 可能只记录会话事件；此时 Rex 仍可独立提供工位状态。
+- **tmux**：目前 `register()` 通过 `tmux list-panes` 按 TTY 查找窗格和工作目录。要接入 tmux 自身的窗格事件，在本机的 `~/.tmux.conf` 注册 tmux hook，在 `plugins/codex-monitor` 接收事件、匹配窗格与 CLI，并通知 SketchyBar 刷新。窗格创建和关闭只能说明窗格的寿命；黄牌和问号还需要可归属的 Codex 工作状态。若只调整 Codex 上报哪些事件，改 `~/.codex/hooks.json`。
+
+### 本机代理与日志核对
+
+本机的交互式 zsh 从 `~/.config/zsh/conf.d/21_aliases_workflow.conf` 加载 `codex` 别名，调用官方 CLI 时设置 `HTTP_PROXY` 和 `HTTPS_PROXY`。两个变量的本机值均为 `http://127.0.0.1:7890`。需要调整代理地址时，在这条别名中修改即可。SketchyBar 的工位识别独立于网络代理。
+
+排查模型请求超时时，先在启动 Codex 的终端运行 `type codex`。直接执行 `/opt/homebrew/bin/codex` 会跳过别名，只继承当前环境。要让这类直调测试使用与别名相同的代理，可运行：
+
+```sh
+HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 /opt/homebrew/bin/codex --no-daemon
+```
+
+核对 Rex 状态时，在另一个窗格运行 `rex block call -s BLOCK -b BLOCK program_status`，将两处 `BLOCK` 替换为目标窗格 ID。对照返回的 `owner.pid` 和 `state`。核对 Hook 时，在监控日志中按同一 PID 查找 `UserPromptSubmit`、`Stop` 或 `Interrupt`。Rex 轮询得到的状态不会逐条写入 Hook 日志。
 
 绿勾素材已封存。
 

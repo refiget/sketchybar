@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+import json
+import subprocess
+
+
+def query(name):
+    return json.loads(subprocess.check_output(["sketchybar", "--query", name]))
+
+
+items = query("bar")["items"]
+for display in query("displays"):
+    screen = display["arrangement-id"]
+    prefix = f"status.{screen}."
+    wifi, = [name for name in items if name in (prefix+"wifi16", prefix+"wifi20")]
+    right = None
+    for name in (prefix+"wechat", wifi, prefix+"battery"):
+        rect = query(name)["bounding_rects"][f"display-{screen}"]
+        x = rect["origin"][0]
+        if right is not None and abs(x-right) > 0.01:
+            raise SystemExit(f"{previous} → {name}: 间距 {x-right:g} pt")
+        previous = name
+        right = x + rect["size"][0]
+    print(f"显示器 {screen}：微信、Wi-Fi、电池相邻")

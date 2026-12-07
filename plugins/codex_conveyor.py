@@ -58,6 +58,10 @@ def worker_card(worker, state, color):
     artwork = "bubble-drafts/question.png" if state == "ask" else f"workstations/{worker:02}.png"
     figure = sprite(artwork, card.width-2, card.height-2)
     card.alpha_composite(figure, ((card.width-figure.width)//2, (card.height-figure.height)//2))
+    if state == "unbound":
+        draw.rounded_rectangle((2, 2, 22, 12), radius=3, fill="#332f2d")
+        for x in (5, 11, 17):
+            draw.rectangle((x, 6, x+2, 8), fill="#f6ebd2")
     return card
 
 
