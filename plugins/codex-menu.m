@@ -45,14 +45,32 @@ int main(int argc, const char *argv[]) {
                 [title addAttributes:@{NSFontAttributeName:font,
                     NSForegroundColorAttributeName:NSColor.labelColor} range:leaf];
             NSTextField *directory = [NSTextField labelWithAttributedString:title];
-            directory.frame = NSMakeRect(77, 13, 318, 24);
+            NSDictionary *notes = @{@"working": @"Working", @"ask": @"Waiting", @"unbound": @"Unbound"};
+            NSString *note = notes[row[2]];
+            directory.frame = NSMakeRect(77, 13, note ? 235 : 318, 24);
+            if (note) {
+                BOOL waiting = [row[2] isEqual:@"ask"];
+                NSColor *ink = [row[2] isEqual:@"working"] ? [NSColor colorWithSRGBRed:.92 green:.80 blue:.47 alpha:1]
+                    : waiting ? NSColor.labelColor : NSColor.secondaryLabelColor;
+                NSMutableDictionary *attrs = [@{NSForegroundColorAttributeName:ink,
+                    NSFontAttributeName:font} mutableCopy];
+                if (waiting) {
+                    attrs[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+                    attrs[NSUnderlineColorAttributeName] = [NSColor colorWithSRGBRed:.8 green:.43 blue:.38 alpha:1];
+                }
+                NSTextField *annotation = [NSTextField labelWithAttributedString:
+                    [[NSAttributedString alloc] initWithString:note attributes:attrs]];
+                annotation.frame = NSMakeRect(317, 13, 80, 24);
+                annotation.alignment = NSTextAlignmentRight;
+                [line addSubview:annotation];
+            }
             directory.lineBreakMode = NSLineBreakByTruncatingMiddle;
             directory.toolTip = path;
             [line addSubview:directory];
             item.view = line;
         }
         if (!rows.count) {
-            NSMenuItem *empty = [menu addItemWithTitle:@"当前没有运行中的 Codex 实例" action:nil keyEquivalent:@""];
+            NSMenuItem *empty = [menu addItemWithTitle:@"No running Codex instances" action:nil keyEquivalent:@""];
             empty.attributedTitle = [[NSAttributedString alloc] initWithString:empty.title
                 attributes:@{NSFontAttributeName:font}];
         }

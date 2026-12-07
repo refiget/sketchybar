@@ -31,7 +31,7 @@ with Path(__file__).with_name("codex-monitor").open("rb") as monitor:
         row = live.execute("select frame from conveyors where screen=?", (screen,)).fetchone()
     if not row or not json.loads(row[0])[1]:
         raise SystemExit("当前没有可展示的工友")
-    width, workers = json.loads(row[0])
+    width, workers = json.loads(row[0])[:2]
     index = random.randrange(min(5, len(workers)))
     remaining = [tuple(worker) for i, worker in enumerate(workers) if i != index]
     with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as demo:

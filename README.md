@@ -30,6 +30,8 @@ Click the OpenAI logo to see every worker and working directory in launch order,
 
 Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/codex-monitor). The [showcase GIFs](previews/codex-monitor) and [earlier art studies](presets/codex-monitor) are stored separately.
 
+The [blink](presets/codex-monitor/workstations-actions/blink) and [nod](presets/codex-monitor/workstations-actions/nod) folders hold one GIF per employee. The [motion review page](previews/codex-monitor/employee-actions-review.html) plays all 20 pairs side by side.
+
 ## Setup
 
 1. Place this directory at `~/.config/sketchybar/`. Keep `sketchybarrc` and the plugins executable. See [Dependencies and maintenance](#dependencies-and-maintenance) for software, fonts, and permissions.

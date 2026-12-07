@@ -30,6 +30,8 @@
 
 [员工原画与传送带素材](icons/codex-monitor)、[展示 GIF](previews/codex-monitor) 和[早期设计稿](presets/codex-monitor) 可分别浏览。
 
+20 位员工的动作 GIF 按编号归档为[眨眼](presets/codex-monitor/workstations-actions/blink)和[低头](presets/codex-monitor/workstations-actions/nod)两组，可在[动作审核页](previews/codex-monitor/employee-actions-review.html)并排播放。
+
 ## 使用这套配置
 
 1. 将本目录放在 `~/.config/sketchybar/`，保留 `sketchybarrc` 和插件的可执行权限。所需软件、字体和权限见“本机依赖与维护”。

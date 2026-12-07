@@ -295,7 +295,8 @@ def register(db, pid, started, birth, tty):
         location = next((line[1:] for line in cwd.stdout.splitlines() if line.startswith("n")), tty)
     if not db.in_transaction:
         db.execute("begin immediate")
-    worker = random.choice(WORKERS)
+    used = {w for w, in db.execute("select worker from instances where block_closed=0")}
+    worker = random.choice([w for w in WORKERS if w not in used] or WORKERS)
     changed = db.execute("""insert into instances(pid,started,state,location,birth,worker,color)
         values(?,?,'idle',?,?,?,?) on conflict(pid) do update set started=excluded.started,
         state='idle',location=excluded.location,birth=excluded.birth,worker=excluded.worker,color=excluded.color,
@@ -379,18 +380,22 @@ def main():
             if closed.exists() and time.time() - closed.stat().st_mtime < 0.35:
                 return
             rows = []
-            listing = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o", "pid=,lstart="], text=True)
-            births = {int(pid): " ".join(start) for pid, *start in
-                      (line.split() for line in listing.splitlines() if line.strip())}
-            for pid, location, worker, birth in db.execute("select pid,location,worker,birth from instances where block_closed=0 order by started,pid"):
-                if pid not in births or (birth and births[pid] != birth):
+            processes = process_table()
+            for pid, location, worker, birth, state in db.execute("""
+                    select pid,location,worker,birth,case when session is null then 'unbound' else state end
+                    from instances where block_closed=0 order by started,pid"""):
+                fields = processes.get(pid)
+                if not fields or (birth and " ".join(fields[3:8]) != birth):
+                    continue
+                state = worker_state(pid, processes, state)
+                if state is None:
                     continue
                 # Older registrations include the tmux pane address before the directory.
                 path = Path(re.sub(r"^.*?:\d+\.\d+ (?=/)", "", location) if not location.startswith("/") else location)
                 if path.is_relative_to(Path.home()):
                     path = Path("~") / path.relative_to(Path.home())
                 portrait = menu_portrait(worker)
-                rows.append([str(portrait), str(path)])
+                rows.append([str(portrait), str(path), state])
             binary = menu_binary()
             screen = entry.split(".")[1]
             rect = json.loads(bar("--query", entry))["bounding_rects"]["display-" + screen]
