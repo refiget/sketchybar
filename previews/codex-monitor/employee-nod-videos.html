@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Employee nods</title>
+<style>@font-face{font-family:Chakra;src:local("ChakraPetch-Bold")}*{box-sizing:border-box}body{margin:2vh auto;max-width:1200px;padding:0 20px;background:#eeeae0;color:#332e29;font:700 16px Chakra,sans-serif}header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}h1{font-size:24px;margin-right:auto}button{font:inherit;color:inherit;padding:6px 8px;background:#faf8f1;border:1px solid #b8ac96;cursor:pointer}button[aria-current=true]{background:#edb744}video{width:100%;max-height:73vh;background:#faf8f1;margin-top:12px}a{color:inherit}</style>
+<header><h1>Employee nods</h1><a id="source">Open MP4</a></header><nav aria-label="Employee"></nav><video controls muted autoplay loop playsinline></video>
+<script>
+const ids=['01','02','03','04','05','06','08','09','10','11','12','13','14','15','16','17','18','19','20','21'];
+const nav=document.querySelector('nav'),video=document.querySelector('video');
+function show(id){const src=id==='01'?'h3-face-study/01/h3-single-nod.mp4':'../../presets/codex-monitor/workstations-nod-video/'+id+'.mp4';video.src=src;document.querySelector('#source').href=src;for(const b of nav.children)b.setAttribute('aria-current',String(b.textContent===id))}
+for(const id of ids){const b=document.createElement('button');b.textContent=id;b.onclick=()=>show(id);nav.append(b)}show('13');
+</script></html>

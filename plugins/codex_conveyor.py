@@ -1,10 +1,11 @@
 import fcntl
 import json
 import time
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ART = Path(__file__).resolve().parents[1] / "icons/codex-monitor"
 # Left inset in the 108 × 76 popup portrait, aligned by face rather than desk width.
@@ -18,6 +19,7 @@ CARD_COLORS = (
     "#233c4b", "#30334e", "#453451", "#51434b", "#47565a",
 )
 SLOT, BASE, HEIGHT = 74, 104, 60  # 2x pixels
+SHIFT_DURATION = 0.42
 
 
 @lru_cache(maxsize=40)
@@ -49,12 +51,13 @@ def feeder():
         return source.convert("RGBA")
 
 
-@lru_cache(maxsize=32)
-def worker_card(worker, state, color):
+@lru_cache(maxsize=96)
+def worker_card(worker, state, color, *, working_background=None):
     card = Image.new("RGBA", (SLOT-2, 51))
     draw = ImageDraw.Draw(card)
     draw.polygon([(0,8),(7,0),(65,0),(71,7),(71,50),(0,50)], fill="#211e20")
-    draw.polygon([(0,8),(7,0),(64,0),(70,7),(70,48),(0,48)], fill="#edb744" if state == "working" else CARD_COLORS[color])
+    yellow = state == "working" if working_background is None else working_background
+    draw.polygon([(0,8),(7,0),(64,0),(70,7),(70,48),(0,48)], fill="#edb744" if yellow else CARD_COLORS[color])
     artwork = "bubble-drafts/question.png" if state == "ask" else f"workstations/{worker:02}.png"
     figure = sprite(artwork, card.width-2, card.height-2)
     card.alpha_composite(figure, ((card.width-figure.width)//2, (card.height-figure.height)//2))
@@ -65,7 +68,7 @@ def worker_card(worker, state, color):
     return card
 
 
-def picture(width, workers, positions, lifts, claw, phase):
+def picture(width, workers, positions, lifts, claw, phase, hidden=0, duplicate_faces=(), shifts=(), progress=1):
     canvas = Image.new("RGBA", (width, HEIGHT))
     machine = feeder()
     left = width - machine.width
@@ -83,6 +86,11 @@ def picture(width, workers, positions, lifts, claw, phase):
     stripe_period = len(belt_frames())
     for pid, state, employee, color in workers:
         worker = worker_card(employee, state, color)
+        if pid in shifts and progress < 1:
+            old = worker_card(employee, state, color, working_background=state != "working").copy()
+            edge = worker.height - round(worker.height * progress)
+            old.paste(worker.crop((0, edge, worker.width, worker.height)), (0, edge))
+            worker = old
         x = round(positions[pid])
         if state == "working" and pid not in lifts:
             strip = Image.new("RGBA", (SLOT, belt.height), "#32291f")
@@ -93,6 +101,13 @@ def picture(width, workers, positions, lifts, claw, phase):
             canvas.alpha_composite(strip, (x-SLOT//2, 52))
         y = 52 - worker.height - lifts.get(pid, 0)
         canvas.alpha_composite(worker, (x-worker.width//2, y))
+        if employee in duplicate_faces and state != "unbound":
+            ImageDraw.Draw(canvas).rectangle((x-32, y+5, x-18, y+11),
+                                             fill=CARD_COLORS[color], outline="#f6ebd2")
+    if hidden:
+        draw = ImageDraw.Draw(canvas)
+        draw.polygon([(3,20),(10,14),(62,14),(62,42),(3,42)], fill="#ead9ab", outline="#847555")
+        draw.text((33,28), f"+{hidden}", anchor="mm", fill="#453824", font=overflow_font())
     # Keep the worker behind the feeder housing until it clears the mouth.
     canvas.alpha_composite(machine.crop((152, 0, 256, HEIGHT)), (width-BASE, 0))
     for x, y, spread in claw or ():
@@ -107,13 +122,22 @@ def picture(width, workers, positions, lifts, claw, phase):
     return canvas
 
 
+@lru_cache(maxsize=1)
+def overflow_font():
+    return ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 19)
+
+
 def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=None):
     width = max(BASE+2, 2*int(available))
     cap = (width-BASE)//SLOT
-    target = live[-cap:] if cap else []
+    visible = max(0, cap - (len(live) > cap))
+    target = live[-visible:] if visible else []
+    hidden = len(live) - len(target) if cap else 0
+    faces = Counter(row[2] for row in live)
+    duplicates = sorted({row[2] for row in target if faces[row[2]] > 1})
     db.execute("create table if not exists conveyors(screen text primary key, frame text)")
     row = db.execute("select frame from conveyors where screen=?", (screen,)).fetchone()
-    _, before = json.loads(row[0]) if row and not fresh else (width, target)
+    before = json.loads(row[0])[1] if row and not fresh else target
     db.execute("create table if not exists conveyor_members(screen text primary key, pids text)")
     members = db.execute("select pids from conveyor_members where screen=?", (screen,)).fetchone()
     current = json.dumps(births if births is not None else [row[0] for row in live])
@@ -131,7 +155,7 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
     departed = [p for p,*_ in before if p not in ids]
     arrived = {p for p,*_ in target} - {p for p,*_ in before}
     animate = not fresh and (departed or arrived)
-    signature = json.dumps([width,target])
+    signature = json.dumps([width, target, hidden, duplicates])
     cache.mkdir(parents=True, exist_ok=True)
     active = cache/f"{screen}.belt"
     if active.exists() and row and row[0]==signature and not fresh and not animate:
@@ -144,19 +168,24 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
     def show(group, positions, lifts, claw, frame, phase=None):
         if phase is None:
             phase = int(time.monotonic()*10) % len(belt_frames())
-        image = picture(width, group, positions, lifts, claw, phase)
+        progress = min(1, (time.monotonic() - shift_start) / SHIFT_DURATION) if shifts else 1
+        image = picture(width, group, positions, lifts, claw, phase, hidden, duplicates, shifts, progress)
         path = cache/f"{screen}-{frame}.png"
         image.crop((0,0,width-BASE,HEIGHT)).save(path)
         bar("--set",scene,f"width={(width-BASE)//2}",f"background.image={path}")
 
+    previous_state = {p: state for p, state, *_ in before}
+    shifts = {p for p, state, *_ in target if p in previous_state
+              and (previous_state[p] == "working") != (state == "working")}
     rest = slots(target)
     for phase in range(len(belt_frames())):
-        image = picture(width, target, rest, {}, None, phase)
+        image = picture(width, target, rest, {}, None, phase, hidden, duplicates)
         image.crop((0,0,width-BASE,HEIGHT)).save(cache/f"{screen}-belt-{bank}-{phase}.png")
     # Drain the last resting-frame write before handing the scene to the transition.
     with (cache/"playback.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         active.unlink(missing_ok=True)
+    shift_start = time.monotonic()
     if animate:
         live_by_pid = {worker[0]: worker for worker in live}
         before = [live_by_pid.get(worker[0], worker) for worker in before]
@@ -212,6 +241,10 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
                 break
             deadline = started + (tick+1)/30
             time.sleep(max(0, deadline-time.monotonic()))
+    while shifts and (elapsed := time.monotonic() - shift_start) < SHIFT_DURATION:
+        tick = int(elapsed*30)
+        show(target, rest, {}, None, f"shift-{tick % 2}")
+        time.sleep(max(0, shift_start+(tick+1)/30-time.monotonic()))
     phase = int(time.monotonic()*10) % len(belt_frames())
     bar("--set",scene,f"width={(width-BASE)//2}",f"background.image={cache}/{screen}-belt-{bank}-{phase}.png")
     pending = active.with_suffix(".pending")
