@@ -16,6 +16,10 @@
 
 ![点击标志展开员工和目录列表，再点击外部收起](previews/codex-monitor/menu.gif)
 
+### 员工图鉴
+
+[![传送带的 20 名员工，图下编号对应原画文件名](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
+
 [查看监控与状态说明](docs/codex-monitor.md)
 
 [员工原画与传送带素材](icons/codex-monitor)、[展示 GIF](previews/codex-monitor) 和[早期设计稿](presets/codex-monitor) 可分别浏览。

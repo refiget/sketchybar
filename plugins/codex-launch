@@ -1,7 +1,11 @@
 #!/bin/zsh
 # exec preserves this PID for the lifetime of the interactive CLI.
 if [[ -t 0 && -t 1 ]]; then
+  # Local interactive sessions need their own hook ancestry for PID attribution.
+  case "${1-}" in
+    ""|resume|fork) set -- --no-daemon "$@" ;;
+  esac
   export SKETCHYBAR_CODEX_INSTANCE=$$
-  "${0:A:h}/codex-monitor" start "$@"
+  "${0:A:h}/codex-monitor" start "$@" </dev/null &!
 fi
 exec codex --dangerously-bypass-approvals-and-sandbox "$@"

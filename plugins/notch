@@ -95,7 +95,9 @@ for (let i=0; i<screens.count; ++i) {
 JSON.stringify(result)
 """)
     displays = query("sketchybar", "--query", "displays")
-    existing = set(query("sketchybar", "--query", "bar")["items"])
+    bar = query("sketchybar", "--query", "bar")
+    existing = set(bar["items"])
+    reference_width, reference_height = next((size for size in screens.values() if size), (185, HEIGHT))
     wanted = set()
     changes = []
     new_status = False
@@ -122,8 +124,11 @@ JSON.stringify(result)
                         "background.corner_radius=6"])
         wanted.update(name for name, _ in status)
         wanted.add(frame)
-        if not width:
-            continue
+        if width:
+            changes.extend(["--bar", f"notch_display_height={round(height)}"])
+        else:
+            height = bar["height"]
+            width = reference_width * height / reference_height
         anchor = f"notch.{screen}.paper"
         wanted.add(anchor)
         if anchor not in existing:
@@ -134,7 +139,6 @@ JSON.stringify(result)
                         "background.drawing=on", "background.color=0x00000000", f"background.image={image}"])
         scale = height / HEIGHT
         wing = round(WING * scale)
-        changes.extend(["--bar", f"notch_display_height={round(height)}"])
         for part, length in (("nib", wing), ("barrel", round(width)), ("cap", wing)):
             name = f"notch.{screen}.{part}"
             wanted.add(name)

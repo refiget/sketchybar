@@ -16,6 +16,10 @@ Click the OpenAI logo to see every worker and working directory in launch order,
 
 ![Clicking the logo opens the worker list, then clicking outside closes it](previews/codex-monitor/menu.gif)
 
+### Worker portraits
+
+[![All 20 conveyor workers, labeled with their artwork IDs](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
+
 [Monitor and state details (Chinese)](docs/codex-monitor.md)
 
 Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/codex-monitor). The [showcase GIFs](previews/codex-monitor) and [earlier art studies](presets/codex-monitor) are stored separately.

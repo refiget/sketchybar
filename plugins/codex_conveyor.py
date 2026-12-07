@@ -84,8 +84,9 @@ def picture(width, workers, positions, lifts, claw, pulse, phase):
         canvas.alpha_composite(worker, (x-worker.width//2, y))
     # Keep the worker behind the feeder housing until it clears the mouth.
     canvas.alpha_composite(machine.crop((152, 0, 256, HEIGHT)), (width-BASE, 0))
-    if claw and claw[1]+10 >= 0:
-        x, y, spread = claw
+    for x, y, spread in claw or ():
+        if y + 10 < 0:
+            continue
         draw = ImageDraw.Draw(canvas)
         for color, weight in [("#32291f", 5), ("#f9e7c4", 2)]:
             if y >= 0:
@@ -95,13 +96,23 @@ def picture(width, workers, positions, lifts, claw, pulse, phase):
     return canvas
 
 
-def play(db, screen, available, live, fresh, bar, scene, entry, cache):
+def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=None):
     width = max(BASE+2, 2*int(available))
     cap = (width-BASE)//SLOT
     target = live[-cap:] if cap else []
     db.execute("create table if not exists conveyors(screen text primary key, frame text)")
     row = db.execute("select frame from conveyors where screen=?", (screen,)).fetchone()
     _, before = json.loads(row[0]) if row and not fresh else (width, target)
+    db.execute("create table if not exists conveyor_members(screen text primary key, pids text)")
+    members = db.execute("select pids from conveyor_members where screen=?", (screen,)).fetchone()
+    current = json.dumps(births if births is not None else [row[0] for row in live])
+    previous = json.loads(members[0]) if members else []
+    previous_ids = {int(pid) for pid in previous}
+    if births is not None and isinstance(previous, dict):
+        reused = {pid for pid, birth in births.items()
+                  if str(pid) in previous and previous[str(pid)] != birth}
+        before = [(-pid if pid in reused else pid, *fields) for pid, *fields in before]
+        previous_ids -= reused
     colors = {row[0]: row[3] for row in live}
     before = [(p, s, extra[0] if extra else WORKERS[p % len(WORKERS)],
                extra[1] if len(extra) > 1 else colors.get(p, 7)) for p, s, *extra in before]
@@ -112,7 +123,9 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache):
     signature = json.dumps([width,target])
     cache.mkdir(parents=True, exist_ok=True)
     active = cache/f"{screen}.belt"
-    if active.exists() and row and row[0]==signature and not fresh:
+    if active.exists() and row and row[0]==signature and not fresh and not animate:
+        if not members or members[0] != current:
+            db.execute("insert or replace into conveyor_members values(?,?)", (screen, current))
         return
     bank = 1 - int(active.read_text()) if active.exists() else 0
     def slots(group):
@@ -137,11 +150,10 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache):
         active.unlink(missing_ok=True)
     if animate:
         positions = slots(before)
-        for pid in departed:
-            _, state, employee, color = next(row for row in before if row[0] == pid)
-            worker = worker_card(employee, state, color)
-            grip = HEIGHT - 8 - worker.height + 4
-            closed = max(6, min(13, worker.width // 4))
+        if departed:
+            # All cards share the same frame size, so simultaneous exits share a timeline.
+            grip = HEIGHT - 8 - 51 + 4
+            closed = 13
             started = time.monotonic()
             while True:
                 elapsed = time.monotonic() - started
@@ -156,20 +168,27 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache):
                 spread = closed + round(7*(1-pinch))
                 phase = int(time.monotonic()*10) % len(belt_frames())
                 # Cancel the idle bob once the jaws take the worker's weight.
-                if state == "working":
-                    lift -= round(working_lift(phase)*pinch)
+                lifts = {pid: lift - (round(working_lift(phase)*pinch) if state == "working" else 0)
+                         for pid, state, *_ in before if pid in departed}
+                claws = [(round(positions[pid]), tip-10, spread) for pid in departed]
                 tick = int(elapsed*30)
-                show(before, positions, {pid:lift}, (round(positions[pid]), tip-10, spread),
-                     f"exit-{tick % 2}", phase)
+                show(before, positions, lifts, claws, f"exit-{tick % 2}", phase)
                 if raise_arm == 1:
                     break
                 time.sleep(max(0, started+(tick+1)/30-time.monotonic()))
-            before = [row for row in before if row[0] != pid]
+            before = [row for row in before if row[0] not in departed]
         end = slots(target)
-        old_ids = {p for p,*_ in before}
-        group = before + [row for row in target if row[0] not in old_ids]
-        feed = arrived and len(live) <= 5 and len(target) == len(live)
-        duration = .78 if feed else .33
+        group = before + [row for row in target if row[0] in arrived]
+        from_left = [pid for pid, *_ in target if pid in arrived and pid in previous_ids]
+        from_right = [pid for pid, *_ in target if pid in arrived and pid not in previous_ids]
+        for i, pid in enumerate(from_left):
+            positions[pid] = -(len(from_left)-i-.5)*SLOT
+        for i, pid in enumerate(from_right):
+            positions[pid] = width-BASE+(i+.5)*SLOT
+        leaving = [pid for pid, *_ in before if pid not in end]
+        for i, pid in enumerate(leaving):
+            end[pid] = -(len(leaving)-i-.5)*SLOT
+        duration = .78 if from_right and len(target) == len(live) <= 5 else .33
         started = time.monotonic()
         while True:
             elapsed = time.monotonic() - started
@@ -177,11 +196,7 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache):
             travel = t*t*(3-2*t)
             pos = {}
             for p,*_ in group:
-                if feed and p in arrived:
-                    start = end[p] + SLOT * len(arrived)
-                else:
-                    start = positions.get(p, width-BASE+SLOT/2 if target and p==target[-1][0] else -SLOT/2)
-                pos[p] = start + (end.get(p,-SLOT/2)-start)*travel
+                pos[p] = positions[p] + (end[p]-positions[p])*travel
             tick = int(elapsed*30)
             show(group,pos,{},None,6+tick)
             if t == 1:
@@ -194,3 +209,4 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache):
     pending.write_text(str(bank))
     pending.replace(active)
     db.execute("insert or replace into conveyors values(?,?)",(screen,signature))
+    db.execute("insert or replace into conveyor_members values(?,?)", (screen, current))
