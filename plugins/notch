@@ -17,16 +17,16 @@ def query(*args):
     return json.loads(data)
 
 
-def input_label():
-    return query("osascript", "-l", "JavaScript", "-e", """
-ObjC.import('Carbon')
-const source = $.TISCopyCurrentKeyboardInputSource()
-const prop = key => ObjC.deepUnwrap(ObjC.castRefToObject($.TISGetInputSourceProperty(source, key)))
-const id = prop($.kTISPropertyInputSourceID)
-const lang = prop($.kTISPropertyInputSourceLanguages)[0].split('-')[0]
-const labels = { en: 'En', zh: 'Zn' }
-JSON.stringify(id === 'com.apple.keylayout.ABC' ? 'En' : (labels[lang] || lang.toUpperCase()))
-""")
+def input_source():
+    source = Path(__file__).with_name("input-source.m")
+    binary = Path.home() / "Library/Caches/sketchybar/input-source"
+    if not binary.is_file() or source.stat().st_mtime_ns > binary.stat().st_mtime_ns:
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        build = binary.with_suffix(f".build.{os.getpid()}")
+        subprocess.run(["/usr/bin/clang", "-O2", "-fobjc-arc", "-framework", "Foundation",
+                        "-framework", "Carbon", source, "-o", build], check=True)
+        build.replace(binary)
+    return binary
 
 
 def status_items(notched):
@@ -102,6 +102,8 @@ JSON.stringify(result)
     changes = []
     paper_layouts = []
     new_status = False
+    input_script = input_source()
+    input_label = subprocess.check_output([input_script, "--label"], text=True).strip()
     for display in displays:
         width, height = screens.get(str(display["DirectDisplayID"])) or (0, 0)
         screen = display["arrangement-id"]
@@ -161,11 +163,11 @@ JSON.stringify(result)
             changes.extend(["background.color=0x00000000", f"background.image.scale={scale / 2}"])
             if part == "cap":
                 changes.extend([f"background.image={ICONS / 'cap.png'}", "background.image.padding_left=0",
-                                "align=left", "label.drawing=on", f"label={input_label()}", "label.align=center",
+                                "align=left", "label.drawing=on", f"label={input_label}", "label.align=center",
                                 f"label.width={round(72 * scale)}", f"label.y_offset={round(3 * scale)}", "label.color=0xff262d17",
                                 f"label.font=Chakra Petch:Bold:{12 * scale}", "label.shadow.drawing=on",
-                                "label.shadow.color=0xff262d17", "label.shadow.angle=35", "label.shadow.distance=1", "updates=on",
-                                f"script={Path(__file__).resolve()} input", "--subscribe", name, "input_source"])
+                                "label.shadow.color=0xff262d17", "label.shadow.angle=35", "label.shadow.distance=1",
+                                "updates=off", "script=:"])
             else:
                 if new:
                     changes.append(f"background.image={ICONS / 'nib.png'}")
@@ -173,8 +175,11 @@ JSON.stringify(result)
     for name in existing - wanted:
         if name.startswith(("notch.", "status.")):
             changes.extend(["--remove", name])
-    if changes:
-        subprocess.run(["sketchybar", *changes], check=True)
+    if "input_source_status" not in existing:
+        changes.extend(["--add", "item", "input_source_status", "right"])
+    changes.extend(["--set", "input_source_status", "drawing=off", "updates=on", "update_freq=1",
+                    f"script={input_script}"])
+    subprocess.run(["sketchybar", *changes], check=True)
     for screen, paper, wifi, width, height in paper_layouts:
         key = f"display-{screen}"
         left = query("sketchybar", "--query", paper)["bounding_rects"][key]["origin"][0]
@@ -186,7 +191,8 @@ JSON.stringify(result)
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["input"]:
-        subprocess.run(["sketchybar", "--set", os.environ["NAME"], "label=" + input_label()], check=True)
+        script = input_source()
+        os.execv(script, [script])
     else:
         # Wake and display notifications can arrive before the first layout has finished.
         with open(__file__, "rb") as layout:
