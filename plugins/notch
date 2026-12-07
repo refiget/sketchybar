@@ -106,7 +106,7 @@ JSON.stringify(result)
         screen = display["arrangement-id"]
         prefix = f"status.{screen}."
         status = [(prefix + item, props) for item, props in status_items(bool(width))]
-        members = [name for name, _ in status if not name.endswith(".wechat")]
+        wechat, *members = [name for name, _ in status]
         # SketchyBar inserts right-side items from the screen edge inward.
         for name, props in reversed(status):
             if name not in existing:
@@ -118,7 +118,12 @@ JSON.stringify(result)
         if current_members != members:
             if frame in existing:
                 changes.extend(["--remove", frame])
-            changes.extend(["--add", "bracket", frame, *members, "--reorder", *reversed(members)])
+            changes.extend(["--add", "bracket", frame, *members])
+        # Anchor the group to WeChat when switching displays replaces the Wi-Fi item.
+        neighbor = wechat
+        for member in members:
+            changes.extend(["--move", member, "before", neighbor])
+            neighbor = member
         changes.extend(["--set", frame, f"display={screen}", "background.drawing=on",
                         f"background.color={'0x00000000' if width else '0xeb202329'}", f"background.height={32 if width else 26}",
                         "background.corner_radius=6"])
