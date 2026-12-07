@@ -7,7 +7,6 @@ sketchybar --bar height=30 notch_display_height=32 y_offset=0 topmost=window sho
   --add event display_layout \
   --add event space_order_changed \
   --add event focused_window \
-  --add event input_source com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged \
   --add item codex_gear right --set codex_gear drawing=off updates=on update_freq=1 script="$CONFIG_DIR/plugins/codex-gear" \
   --add item codex_monitor right --set codex_monitor drawing=off updates=on update_freq=2 script="$CONFIG_DIR/plugins/codex-monitor" \
   --subscribe codex_monitor codex_changed \
