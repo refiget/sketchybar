@@ -1,6 +1,14 @@
 #!/bin/zsh -f
 set -eu
 export PATH="/opt/homebrew/bin:$PATH"
+if [[ ${1:-} == hover ]]; then
+  case ${SENDER:-} in
+    mouse.entered) exec sketchybar --set "$NAME" icon.drawing=on ;;
+    mouse.exited)  exec sketchybar --set "$NAME" icon.drawing=off ;;
+  esac
+  exit 0
+fi
+
 cache="$HOME/Library/Caches/sketchybar"
 state_file="$cache/wechat.state"
 item='/^status[.][0-9][0-9]*[.]wechat$/'
