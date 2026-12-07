@@ -16,15 +16,11 @@
 
 ![点击标志展开员工和目录列表，再点击外部收起](previews/codex-monitor/menu.gif)
 
-### 工位状态与配色
+### 工位状态
 
 | 工作中（Working） | 空闲（Idle） |
 | --- | --- |
 | ![黄牌员工，脚下是黄黑斜纹](previews/codex-monitor/working.png) | ![同一名员工恢复深色工位牌和普通传送带](previews/codex-monitor/idle.png) |
-
-前四行是随机分配的 20 种工位底色，最后一行是工作状态共用的琥珀黄。
-
-![工位色板，每个色块下方标有 HEX 色值](previews/codex-monitor/palette.png)
 
 ### 员工图鉴
 
