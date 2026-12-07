@@ -33,9 +33,18 @@ def status_items(notched):
     detail_font = f"label.font=Chakra Petch:Bold:{18 if notched else 16}"
     cache = Path.home() / "Library/Caches/sketchybar"
     state = cache / "wechat.state"
-    last_wechat = ICONS.parent / "wechat" / (state.read_text().strip() + ".png") if state.is_file() else None
+    wechat_icons = ICONS.parent / "wechat"
+    last_wechat = wechat_icons / (state.read_text().strip() + ".png") if state.is_file() else None
     yield "wechat", [
-        "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
+        f"script={Path(__file__).with_name('wechat')} hover",
+        "updates=on", "click_script=/usr/bin/open -b com.tencent.xinWeChat",
+        "align=left", "icon=", "icon.drawing=off", "icon.width=14",
+        "icon.background.drawing=on", "icon.background.color=0x00000000",
+        "icon.padding_left=0", "icon.padding_right=0",
+        f"icon.background.image={wechat_icons / 'hover-stroke.png'}",
+        f"icon.background.image.scale={0.32 if notched else 0.25}",
+        f"icon.background.image.y_offset={-11 if notched else -9}",
+        "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
         f"width={64 if notched else 38}", f"background.image.scale={(22 if notched else 16) / 128}",
         "background.image.padding_left=6",
         *([f"background.image={last_wechat}"] if last_wechat and last_wechat.is_file() else []),
@@ -116,6 +125,7 @@ JSON.stringify(result)
                 changes.extend(["--add", "item", name, "right"])
                 new_status = True
             changes.extend(["--set", name, f"display={screen}", *props])
+        changes.extend(["--subscribe", wechat, "mouse.entered", "mouse.exited"])
         frame = prefix + "frame"
         current_members = query("sketchybar", "--query", frame)["bracket"] if frame in existing else []
         if current_members != members:
