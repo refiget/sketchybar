@@ -36,7 +36,7 @@ def status_items(notched):
     last_wechat = ICONS.parent / "wechat" / (state.read_text().strip() + ".png") if state.is_file() else None
     yield "wechat", [
         "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
-        f"width={64 if notched else 28}", f"background.image.scale={1.375 if notched else 1}",
+        f"width={64 if notched else 38}", f"background.image.scale={(22 if notched else 16) / 128}",
         "background.image.padding_left=6",
         *([f"background.image={last_wechat}"] if last_wechat and last_wechat.is_file() else []),
     ]
@@ -100,6 +100,7 @@ JSON.stringify(result)
     reference_width, reference_height = next((size for size in screens.values() if size), (185, HEIGHT))
     wanted = set()
     changes = []
+    paper_layouts = []
     new_status = False
     for display in displays:
         width, height = screens.get(str(display["DirectDisplayID"])) or (0, 0)
@@ -139,9 +140,10 @@ JSON.stringify(result)
         if anchor not in existing:
             changes.extend(["--add", "item", anchor, "left"])
         changes.extend(["--move", anchor, "before", "clock_status"])
-        image = folio(round(display["frame"]["w"]) - 32, round(height))
+        paper_width = round(display["frame"]["w"]) - 2 * bar["padding_left"]
+        paper_layouts.append((screen, anchor, members[0], paper_width, round(height)))
         changes.extend(["--set", anchor, f"display={screen}", "width=0", "icon.drawing=off", "label.drawing=off",
-                        "background.drawing=on", "background.color=0x00000000", f"background.image={image}"])
+                        "background.drawing=on", "background.color=0x00000000"])
         scale = height / HEIGHT
         wing = round(WING * scale)
         for part, length in (("nib", wing), ("barrel", round(width)), ("cap", wing)):
@@ -173,6 +175,12 @@ JSON.stringify(result)
             changes.extend(["--remove", name])
     if changes:
         subprocess.run(["sketchybar", *changes], check=True)
+    for screen, paper, wifi, width, height in paper_layouts:
+        key = f"display-{screen}"
+        left = query("sketchybar", "--query", paper)["bounding_rects"][key]["origin"][0]
+        boundary = query("sketchybar", "--query", wifi)["bounding_rects"][key]["origin"][0]
+        image = folio(width, height, round(boundary - left))
+        subprocess.run(["sketchybar", "--set", paper, f"background.image={image}"], check=True)
     return new_status
 
 
@@ -184,7 +192,7 @@ if __name__ == "__main__":
         with open(__file__, "rb") as layout:
             fcntl.flock(layout, fcntl.LOCK_EX)
             new_status = refresh_layout()
-        plugins = ["windows"]
+        plugins = ["windows", "codex-monitor"]
         if new_status:
             plugins.extend(("clock", "battery", "wifi", "wechat"))
         children = [(plugin, subprocess.Popen([Path(__file__).with_name(plugin)])) for plugin in plugins]

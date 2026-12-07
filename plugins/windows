@@ -66,12 +66,17 @@ def focus_item(name, windows, last_frame=None):
             return
     if last_frame is not None:
         display = "display-" + screen
-        last = query("sketchybar", "--query", last_frame)["bounding_rects"].get(display)
+        group = query("sketchybar", "--query", last_frame)["bracket"]
+        last_item = query("sketchybar", "--query", group[-1])
+        last = last_item["bounding_rects"].get(display)
         edge = query("sketchybar", "--query", nib)["bounding_rects"].get(display)
         if not last or not edge:
             cache.unlink(missing_ok=True)
             return
-        width = round(edge["origin"][0] - last["origin"][0] - last["size"][0]) - STROKE_GAP
+        # An app icon may overhang its slot. The next item starts after the layout width.
+        slot = last_item["geometry"]["width"]
+        end = last["origin"][0] + (slot if slot >= 0 else last["size"][0])
+        width = round(edge["origin"][0] - end - last_item["geometry"]["padding_right"]) - STROKE_GAP
         height = round(edge["size"][1])
         previous = ""
     else:

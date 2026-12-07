@@ -43,8 +43,8 @@ def stroke(width, height):
     return write_png(target, w, h, pixels)
 
 
-def folio(width, height):
-    target = CACHE / f"folio-{width}x{height}.png"
+def folio(width, height, paper_edge):
+    target = CACHE / f"folio-{width}x{height}-{paper_edge}.png"
     if target.exists() and target.stat().st_mtime_ns >= Path(__file__).stat().st_mtime_ns:
         return target
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -59,14 +59,12 @@ def folio(width, height):
             end = width - int(max(0, 8 - yy, yy - 27))
             row[inset*4:end*4] = ink * (end - inset)
             if 3 <= yy < 29:
-                tail = max(inset + 2, width - 310 - int(yy / 2))
+                tail = max(inset + 2, min(end - 2, paper_edge + round((HEIGHT / 2 - yy) / 2)))
                 start = inset + 2
-                mid = min(tail, max(start, width // 2))
-                row[start*4:mid*4] = paper * (mid-start)
                 if (int(yy) - 5) % 7 == 0:
-                    row[mid*4:tail*4] = grid * (tail-mid)
+                    row[start*4:tail*4] = grid * (tail-start)
                 else:
-                    row[mid*4:tail*4] = grid_row[mid*4:tail*4]
+                    row[start*4:tail*4] = grid_row[start*4:tail*4]
         rows.append(b"\0" + row)
     return write_png(target, width, height, b"".join(rows))
 
