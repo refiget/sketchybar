@@ -1,4 +1,6 @@
 #!/Users/bob/.local/share/sketchybar-conveyor/bin/python
+import ctypes
+import errno
 import fcntl
 import json
 import logging
@@ -22,41 +24,60 @@ def bar(*args):
 
 def hook(db, pid, event):
     name = event["hook_event_name"]
-    previous = db.execute("select worker,state,pending_question from instances where pid=?", (pid,)).fetchone()
-    if name == "SessionStart" and previous:
+    session = event["session_id"]
+    if event.get("agent_id"):
+        return False
+    if name == "SessionStart":
         state_file = Path(os.environ.get("CODEX_HOME", Path.home()/".codex")) / "state_5.sqlite"
         if state_file.is_file():
             with sqlite3.connect(state_file.as_uri() + "?mode=ro", uri=True) as threads:
-                if threads.execute("select 1 from thread_spawn_edges where child_thread_id=?",
-                                   (event["session_id"],)).fetchone():
+                if threads.execute("select 1 from thread_spawn_edges where child_thread_id=?", (session,)).fetchone():
                     return False
-        if event.get("source") != "compact":
-            db.execute("update instances set session=?, state='idle',pending_question=0 where pid=?",
-                       (event["session_id"], pid))
-        logging.debug("hook pid=%s event=%s previous=%s", pid, name, previous)
-        return previous[1] != "idle"
     state = {"UserPromptSubmit": "working", "PermissionRequest": "ask", "Interrupt": "idle",
              "PostToolUse": "working", "PreToolUse": "working"}.get(name)
-    if name == "PreToolUse" and event.get("tool_name", "").split(".")[-1] in ("request_user_input", "request_user_input_async"):
+    tool = event.get("tool_name", "").split(".")[-1]
+    if name == "PreToolUse" and tool in ("request_user_input", "request_user_input_async"):
         state = "ask"
     if name == "Stop":
         message = (event.get("last_assistant_message") or "").rstrip()
         asks = re.search(r"(?:[?？][\s*_)）]*$|(?:请(?:告诉|确认|选择|提供|回复)|please (?:confirm|choose|provide|clarify))[^。.!！\n]*[。.!！]?\s*$)", message, re.I)
         state = "ask" if asks else "idle"
-    if not previous or not state:
+    if not db.in_transaction:
+        db.execute("begin immediate")
+    db.execute("create table if not exists hook_states(session text primary key, state text, pending integer)")
+    previous = db.execute("select state,pending from hook_states where session=?", (session,)).fetchone()
+    if previous is None:
+        previous = db.execute("select state,pending_question from instances where session=? limit 1",
+                              (session,)).fetchone()
+    pending = previous[1] if previous else 0
+    if name == "SessionStart":
+        if event.get("source") == "compact" and previous:
+            state = previous[0]
+        else:
+            state, pending = "idle", 0
+    if not state:
         return False
-    pending = previous[2]
-    if name == "PreToolUse" and event.get("tool_name", "").split(".")[-1] == "request_user_input_async":
+    if name == "PreToolUse" and tool == "request_user_input_async":
         pending = 1
     elif name in ("UserPromptSubmit", "Interrupt"):
         pending = 0
     if pending:
         state = "ask"
-    changed = db.execute("update instances set state=?,pending_question=?,session=coalesce(session,?) where pid=? and (session=? or session is null)",
-                   (state, pending, event["session_id"], pid, event["session_id"])).rowcount
-    if changed and previous[1] != state:
-        logging.debug("hook pid=%s worker=%02d event=%s %s -> %s", pid, previous[0], name, previous[1], state)
+    db.execute("insert or replace into hook_states values(?,?,?)", (session, state, pending))
+    if pid is None:
+        rows = db.execute("select pid from instances where session=?", (session,)).fetchall()
+        if len(rows) != 1:
+            return False
+        pid = rows[0][0]
+    row = db.execute("select session,state from instances where pid=?", (pid,)).fetchone()
+    if not row or (row[0] not in (None, session) and name != "SessionStart"):
+        return False
+    db.execute("update instances set session=?,state=?,pending_question=? where pid=?",
+               (session, state, pending, pid))
+    if row != (session, state):
+        logging.debug("hook pid=%s event=%s %s -> %s", pid, name, row[1], state)
         return True
+    return False
 
 
 def display_slots(db, display_id, gap):
@@ -73,37 +94,99 @@ def display_slots(db, display_id, gap):
     return slots
 
 
+def process_table():
+    listing = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o",
+                                       "pid=,ppid=,tty=,lstart=,comm="], text=True)
+    return {int(fields[0]): fields for line in listing.splitlines()
+            if len(fields := line.split(None, 8)) == 9}
+
+
+def process_arguments(pid):
+    # Darwin's KERN_PROCARGS2 preserves argument boundaries, including spaces in prompts.
+    mib = (ctypes.c_int * 3)(1, 49, pid)
+    size = ctypes.c_size_t(os.sysconf("SC_ARG_MAX"))
+    buffer = ctypes.create_string_buffer(size.value)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.sysctl(mib, 3, buffer, ctypes.byref(size), None, 0) != 0:
+        error = ctypes.get_errno()
+        if error in (errno.ESRCH, errno.EINVAL):
+            return [], None
+        raise OSError(error, os.strerror(error))
+    data = buffer.raw[:size.value]
+    argc = int.from_bytes(data[:4], sys.byteorder)
+    fields = data[data.index(b"\0", 4):].lstrip(b"\0").split(b"\0")
+    args = [os.fsdecode(value) for value in fields[:argc]]
+    block = next((os.fsdecode(value[10:]) for value in fields[argc:] if value.startswith(b"REX_BLOCK=")), None)
+    return args, block
+
+
+def register_cli(db, pid, processes):
+    fields = processes[pid]
+    if fields[2] == "??" or Path(fields[8]).name != "codex":
+        return False
+    birth = " ".join(fields[3:8])
+    if db.execute("select birth from instances where pid=?", (pid,)).fetchone() == (birth,):
+        return True
+    args, _ = process_arguments(pid)
+    if not args or not interactive(args[1:]):
+        return False
+    started = int(time.mktime(time.strptime(birth, "%a %b %d %H:%M:%S %Y")) * 1e9)
+    register(db, pid, started, birth, fields[2])
+    return True
+
+
+def worker_state(pid, processes, hook_state):
+    ancestor = pid
+    while ancestor in processes:
+        fields = processes[ancestor]
+        if Path(fields[8]).name == "rex":
+            break
+        ancestor = int(fields[1])
+    else:
+        return hook_state
+    _, block = process_arguments(pid)
+    if not block:
+        return hook_state
+    result = subprocess.run([fields[8], "--autostart=false", "block", "call", "-s", block,
+                             "-b", block, "program_status"], capture_output=True, text=True)
+    if result.returncode:
+        logging.warning("Rex program_status pid=%s: %s", pid, result.stderr.strip())
+        return hook_state
+    for record in json.loads(result.stdout)["records"]:
+        owner = record.get("owner") or {}
+        if owner.get("pid") == pid and owner.get("name") == "codex" and record.get("effective_app") == "codex":
+            if record["state"] == "working":
+                return "working"
+            # A completed turn can still end with a question for the user.
+            if record["state"] == "blocked" or hook_state == "ask":
+                return "ask"
+            return "idle"
+    return hook_state
+
+
 def render(db):
     order = json.loads(bar("--query", "bar"))["items"]
     items = set(order)
     registered = db.execute("select pid,birth from instances").fetchall()
-    processes = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o",
-                                         "pid=,ppid=,tty=,lstart=,comm="], text=True)
-    processes = {int(fields[0]): fields for line in processes.splitlines()
-                 if len(fields := line.split(None, 8)) == 9}
-    # Include terminals already open when the monitor was installed.
+    processes = process_table()
     for pid, fields in processes.items():
+        if fields[2] == "??" or Path(fields[8]).name != "codex":
+            continue
         parent = processes.get(int(fields[1]))
-        if not parent or Path(parent[8]).name.lstrip("-") != "zsh" or fields[2] == "??":
-            continue
-        if Path(fields[8]).name != "codex":
-            continue
-        existing = db.execute("select birth from instances where pid=?", (pid,)).fetchone()
-        birth = " ".join(fields[3:8])
-        if existing == (birth,):
-            continue
-        args = subprocess.run(["ps", "-p", str(pid), "-o", "args="], capture_output=True, text=True).stdout.split()
-        if not args or not interactive(args[1:]):
-            continue
-        started = int(time.mktime(time.strptime(birth, "%a %b %d %H:%M:%S %Y")) * 1e9)
-        register(db, pid, started, birth, fields[2])
+        if parent and Path(parent[8]).name == "node":
+            argv, _ = process_arguments(int(parent[0]))
+            if len(argv) > 1 and Path(argv[1]).resolve().as_posix().endswith("/@openai/codex/bin/codex.js"):
+                parent = processes.get(int(parent[1]))
+        if parent and Path(parent[8]).name.lstrip("-") == "zsh":
+            register_cli(db, pid, processes)
     for pid, birth in registered:
         fields = processes.get(pid)
         if not fields or (birth and birth != " ".join(fields[3:8])):
             if db.execute("delete from instances where pid=? and birth is ?", (pid, birth)).rowcount:
                 logging.debug("exit pid=%s", pid)
-    records = db.execute("select pid,state,worker,color,birth from instances order by started,pid").fetchall()
-    live = [row[:4] for row in records]
+    records = db.execute("select pid,case when session is null then 'unbound' else state end,worker,color,birth from instances order by started,pid").fetchall()
+    live = [(pid, worker_state(pid, processes, state), worker, color)
+            for pid, state, worker, color, _ in records]
     births = {row[0]: row[4] for row in records}
     wanted = set()
     args = []
@@ -261,7 +344,6 @@ def prepare_instances(db):
 
 def main():
     mode = sys.argv[1] if len(sys.argv)>1 else "render"
-    pid = int(os.environ.get("SKETCHYBAR_CODEX_INSTANCE", "0"))
     CACHE.mkdir(parents=True, exist_ok=True)
     logs = Path.home() / "Library/Logs/sketchybar"
     logs.mkdir(parents=True, exist_ok=True)
@@ -274,33 +356,6 @@ def main():
             menu_binary()
             for worker in WORKERS:
                 menu_portrait(worker)
-        elif mode == "start":
-            if not interactive(sys.argv[2:]):
-                return
-            import select
-            import errno
-            from contextlib import closing
-            with closing(select.kqueue()) as exits:
-                watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
-                                      flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-                                      fflags=select.KQ_NOTE_EXIT)
-                try:
-                    exited = exits.control([watch], 1, 0)
-                except ProcessLookupError:
-                    return
-                if exited:
-                    if exited[0].flags & select.KQ_EV_ERROR and exited[0].data != errno.ESRCH:
-                        raise OSError(exited[0].data, os.strerror(exited[0].data))
-                    return
-                info = subprocess.run(["ps", "-p", str(pid), "-o", "tty=,lstart="], capture_output=True, text=True)
-                if not info.stdout.strip():
-                    return
-                fields = info.stdout.split()
-                register(db, pid, time.time_ns(), " ".join(fields[1:]), fields[0])
-                db.commit()
-                bar("--trigger", "codex_changed")
-                exits.control([], 1, None)
-                bar("--trigger", "codex_changed")
         elif mode == "menu":
             entry = sys.argv[2]
             menu_lock = (CACHE / (entry + ".lock")).open("a")
@@ -335,23 +390,14 @@ def main():
                            input=json.dumps(rows), text=True, check=True)
         elif mode == "hook":
             event = json.load(sys.stdin)
-            if not pid:
-                bound = db.execute("select pid from instances where session=?", (event["session_id"],)).fetchall()
-                if len(bound) == 1:
-                    pid = bound[0][0]
-            if not pid:
-                parent = os.getppid()
-                while parent > 1:
-                    if db.execute("select 1 from instances where pid=?", (parent,)).fetchone():
-                        pid = parent
-                        break
-                    result = subprocess.run(["ps", "-p", str(parent), "-o", "ppid="], capture_output=True, text=True)
-                    if not result.stdout.strip():
-                        break
-                    parent = int(result.stdout)
-            if not pid:
-                logging.debug("unmatched event=%s session=%s", event["hook_event_name"], event["session_id"])
-                return
+            pid = None
+            parent = os.getppid()
+            processes = process_table()
+            while parent in processes:
+                if register_cli(db, parent, processes):
+                    pid = parent
+                    break
+                parent = int(processes[parent][1])
             if hook(db, pid, event):
                 db.commit()
                 bar("--trigger", "codex_changed")

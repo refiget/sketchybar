@@ -1,0 +1,60 @@
+#!/Users/bob/.local/share/sketchybar-conveyor/bin/python
+import base64
+import io
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+from codex_conveyor import BASE, HEIGHT, SLOT, belt_frames, play
+
+output = Path(sys.argv[1])
+workers = [(pid, "idle", worker, color) for pid, worker, color in
+           [(1, 6, 14), (2, 16, 10), (3, 8, 6), (4, 14, 18)]]
+width = SLOT * len(workers)
+paper = Image.new("RGB", (width, HEIGHT), "#f4efdb")
+grid = ImageDraw.Draw(paper)
+for x in range(0, width, 16):
+    grid.line((x, 0, x, HEIGHT), fill="#dfdac7")
+for y in range(0, HEIGHT, 16):
+    grid.line((0, y, width, y), fill="#dfdac7")
+frames = []
+durations = []
+
+
+def capture(path, duration):
+    with Image.open(path) as layer:
+        frame = paper.copy()
+        frame.paste(layer, mask=layer.getchannel("A"))
+    frames.append(frame)
+    durations.append(duration)
+
+
+with tempfile.TemporaryDirectory() as directory, sqlite3.connect(":memory:") as db:
+    cache = Path(directory)
+
+    def record(*args):
+        capture(args[-1].removeprefix("background.image="), 30)
+
+    def render(group, fresh=False):
+        play(db, "1", (width + BASE) // 2, group, fresh, record, "scene", "entry", cache)
+        bank = (cache / "1.belt").read_text()
+        for phase in range(len(belt_frames())):
+            capture(cache / f"1-belt-{bank}-{phase}.png", 100)
+
+    render(workers, fresh=True)
+    workers[0] = (1, "working", 6, 14)
+    render(workers)
+    render(workers[1:])
+
+gif = io.BytesIO()
+frames[0].save(gif, format="GIF", save_all=True, append_images=frames[1:], duration=durations, loop=0)
+if output.suffix.lower() == ".gif":
+    output.write_bytes(gif.getvalue())
+else:
+    data = base64.b64encode(gif.getvalue()).decode()
+    output.write_text(f'<!doctype html><meta charset=utf-8><title>工位状态审核</title>'
+                      f'<p>左一依次空闲、工作、离场。每个工位 37 × 30 点。</p>'
+                      f'<img width="{width//2}" height="{HEIGHT//2}" alt="工位状态动画" '
+                      f'src="data:image/gif;base64,{data}">')
