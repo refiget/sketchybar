@@ -16,15 +16,11 @@ Click the OpenAI logo to see every worker and working directory in launch order,
 
 ![Clicking the logo opens the worker list, then clicking outside closes it](previews/codex-monitor/menu.gif)
 
-### Worker states and colors
+### Worker states
 
 | Working | Idle |
 | --- | --- |
 | ![Amber card with a striped belt](previews/codex-monitor/working.png) | ![The same worker on its assigned dark card](previews/codex-monitor/idle.png) |
-
-The first four rows show the 20 assigned card colors. The final swatch is the working-state amber.
-
-![Card color swatches with hex values](previews/codex-monitor/palette.png)
 
 ### Worker portraits
 
