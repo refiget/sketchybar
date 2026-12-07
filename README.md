@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Codex worker conveyor
 
-Start an interactive Codex CLI from zsh and the OpenAI machine sends a worker onto the graph-paper strip. Each instance keeps a randomly assigned portrait and card color from a set of 20 workers and 20 dark colors. An idle worker sits still, a busy one bobs, and a red question mark appears when Codex needs your input. When the CLI exits, a claw lifts its card off the belt.
+Start an interactive Codex CLI from zsh and the OpenAI machine sends a worker onto the graph-paper strip. Each instance keeps a randomly assigned portrait and card color from a set of 20 workers and 20 dark colors. While Codex works, the card turns amber and yellow-and-black stripes move left along the belt beneath it. The portrait stays still. Idle cards use their assigned colors, and a red question mark appears when Codex needs your input. When a working instance exits, the stripes disappear as the claw descends. The claw lifts the card and the remaining workers slide into place.
 
 | Instance starts | Instance exits |
 | --- | --- |
@@ -15,6 +15,16 @@ Start an interactive Codex CLI from zsh and the OpenAI machine sends a worker on
 Click the OpenAI logo to see every worker and working directory in launch order, including instances beyond the visible belt. Click outside to dismiss the list. The preview uses example paths.
 
 ![Clicking the logo opens the worker list, then clicking outside closes it](previews/codex-monitor/menu.gif)
+
+### Worker states and colors
+
+| Working | Idle |
+| --- | --- |
+| ![Amber card with a striped belt](previews/codex-monitor/working.png) | ![The same worker on its assigned dark card](previews/codex-monitor/idle.png) |
+
+The first four rows show the 20 assigned card colors. The final swatch is the working-state amber.
+
+![Card color swatches with hex values](previews/codex-monitor/palette.png)
 
 ### Worker portraits
 

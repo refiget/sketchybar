@@ -1,6 +1,5 @@
 import fcntl
 import json
-import math
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -55,14 +54,14 @@ def worker_card(worker, state, color):
     card = Image.new("RGBA", (SLOT-2, 51))
     draw = ImageDraw.Draw(card)
     draw.polygon([(0,8),(7,0),(65,0),(71,7),(71,50),(0,50)], fill="#211e20")
-    draw.polygon([(0,8),(7,0),(64,0),(70,7),(70,48),(0,48)], fill=CARD_COLORS[color])
+    draw.polygon([(0,8),(7,0),(64,0),(70,7),(70,48),(0,48)], fill="#edb744" if state == "working" else CARD_COLORS[color])
     artwork = "bubble-drafts/question.png" if state == "ask" else f"workstations/{worker:02}.png"
     figure = sprite(artwork, card.width-2, card.height-2)
     card.alpha_composite(figure, ((card.width-figure.width)//2, (card.height-figure.height)//2))
     return card
 
 
-def picture(width, workers, positions, lifts, claw, pulse, phase):
+def picture(width, workers, positions, lifts, claw, phase):
     canvas = Image.new("RGBA", (width, HEIGHT))
     machine = feeder()
     left = width - machine.width
@@ -77,10 +76,18 @@ def picture(width, workers, positions, lifts, claw, pulse, phase):
         canvas.alpha_composite(tread.crop((tread.width-span, 0, tread.width, belt.height)), (x-span, 52))
     canvas.alpha_composite(belt.crop((0, 0, 7, belt.height)), (start, 52))
     canvas.alpha_composite(belt.crop((144, 0, 152, belt.height)), (end-8, 52))
+    stripe_period = len(belt_frames())
     for pid, state, employee, color in workers:
         worker = worker_card(employee, state, color)
         x = round(positions[pid])
-        y = 52 - worker.height - lifts.get(pid, 0) - (pulse if state == "working" else 0)
+        if state == "working" and pid not in lifts:
+            strip = Image.new("RGBA", (SLOT, belt.height), "#32291f")
+            draw = ImageDraw.Draw(strip)
+            for offset in range(-stripe_period-phase, SLOT, stripe_period):
+                draw.polygon([(offset, 5), (offset+7, 5), (offset+11, 1), (offset+4, 1)],
+                             fill="#f7c450")
+            canvas.alpha_composite(strip, (x-SLOT//2, 52))
+        y = 52 - worker.height - lifts.get(pid, 0)
         canvas.alpha_composite(worker, (x-worker.width//2, y))
     # Keep the worker behind the feeder housing until it clears the mouth.
     canvas.alpha_composite(machine.crop((152, 0, 256, HEIGHT)), (width-BASE, 0))
@@ -133,22 +140,22 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
     def show(group, positions, lifts, claw, frame, phase=None):
         if phase is None:
             phase = int(time.monotonic()*10) % len(belt_frames())
-        image = picture(width, group, positions, lifts, claw, working_lift(phase), phase)
+        image = picture(width, group, positions, lifts, claw, phase)
         path = cache/f"{screen}-{frame}.png"
         image.crop((0,0,width-BASE,HEIGHT)).save(path)
         bar("--set",scene,f"width={(width-BASE)//2}",f"background.image={path}")
-    def working_lift(phase):
-        return round((1-math.cos(2*math.pi*phase/len(belt_frames()))) / 2)
 
     rest = slots(target)
     for phase in range(len(belt_frames())):
-        image = picture(width, target, rest, {}, None, working_lift(phase), phase)
+        image = picture(width, target, rest, {}, None, phase)
         image.crop((0,0,width-BASE,HEIGHT)).save(cache/f"{screen}-belt-{bank}-{phase}.png")
     # Drain the last resting-frame write before handing the scene to the transition.
     with (cache/"playback.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         active.unlink(missing_ok=True)
     if animate:
+        live_by_pid = {worker[0]: worker for worker in live}
+        before = [live_by_pid.get(worker[0], worker) for worker in before]
         positions = slots(before)
         if departed:
             # All cards share the same frame size, so simultaneous exits share a timeline.
@@ -167,9 +174,7 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
                 tip = round(-2 + (grip+2)*approach) - lift
                 spread = closed + round(7*(1-pinch))
                 phase = int(time.monotonic()*10) % len(belt_frames())
-                # Cancel the idle bob once the jaws take the worker's weight.
-                lifts = {pid: lift - (round(working_lift(phase)*pinch) if state == "working" else 0)
-                         for pid, state, *_ in before if pid in departed}
+                lifts = dict.fromkeys(departed, lift)
                 claws = [(round(positions[pid]), tip-10, spread) for pid in departed]
                 tick = int(elapsed*30)
                 show(before, positions, lifts, claws, f"exit-{tick % 2}", phase)
