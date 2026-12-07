@@ -48,7 +48,7 @@
 | 窗口规则、预留高度、事件注册 | [../yabai/yabairc](../yabai/yabairc) | BSP 平铺、浮动例外、显示器与窗口事件 |
 | 窗口边框 | [../borders/bordersrc](../borders/bordersrc) | 当前窗口为 3 pt 淡紫色圆角边框，非活动窗口边框透明 |
 
-[previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[presets](presets) 存放此前的放映机和机车归档。Things、音乐和文件传输只出现在设计示例里。
+[previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[icons](icons) 存放当前菜单栏使用的素材及其可编辑源稿。[presets](presets) 存放待用素材和历史设计，包括旧图标、放映机和机车方案。Things、音乐和文件传输只出现在设计示例里。
 
 ## 导出当前样式
 

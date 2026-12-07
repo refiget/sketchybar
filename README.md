@@ -48,7 +48,7 @@ Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/co
 | Window rules, reserved space, and event registration | `~/.config/yabai/yabairc` | Configures BSP tiling, floating exceptions, and display and window events. |
 | Window borders | `~/.config/borders/bordersrc` | Gives the active window a rounded, 3 pt lavender border. Inactive borders are transparent. |
 
-[Previews](previews) contains screenshots from the live bar and HTML mockups with static data. [Presets](presets) contains archived projector and locomotive designs. Things, music, and file transfers appear only in the design mockups.
+[Previews](previews) contains screenshots from the live bar and HTML mockups with static data. [Icons](icons) holds the artwork used by the current bar and its editable sources. [Presets](presets) holds unused alternatives and earlier designs, including the projector, locomotive, and previous icon sets. Things, music, and file transfers appear only in the design mockups.
 
 ## Capture the live bar
 
