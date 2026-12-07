@@ -10,8 +10,9 @@ ICONS = Path(__file__).resolve().parents[1] / "icons/highlighter"
 CACHE = Path.home() / "Library/Caches/sketchybar/highlighter"
 
 LEADING_EDGE = (13, 5) + (3,) * 5 + (2,) * 12
-INK = ((bytes((218, 230, 72, 234)),) + (bytes((230, 239, 83, 239)),) * 14
-       + (bytes((211, 226, 66, 237)),) * 3 + (bytes((192, 211, 58, 225)),))
+MARKER_FILL = bytes((226, 230, 117, 239))
+INK = ((bytes((218, 224, 110, 234)),) + (MARKER_FILL,) * 14
+       + (bytes((213, 222, 106, 237)),) * 3 + (bytes((201, 212, 100, 225)),))
 
 
 def write_png(target, width, height, pixels):
@@ -74,7 +75,7 @@ def space_tab(width, active, first, last, dark_fill=None):
     if target.exists() and target.stat().st_mtime_ns >= Path(__file__).stat().st_mtime_ns:
         return target
     CACHE.mkdir(parents=True, exist_ok=True)
-    fill = bytes.fromhex("dcea78ff" if active else "d3d2bbff")
+    fill = MARKER_FILL if active else bytes.fromhex("d3d2bbff")
     edge = bytes.fromhex("292d25ff" if active else "a6a790ff")
     if dark_fill:
         fill, edge = bytes.fromhex(dark_fill + "ff"), bytes.fromhex("151910ff")
