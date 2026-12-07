@@ -110,14 +110,15 @@ def process_arguments(pid):
     if libc.sysctl(mib, 3, buffer, ctypes.byref(size), None, 0) != 0:
         error = ctypes.get_errno()
         if error in (errno.ESRCH, errno.EINVAL):
-            return [], None
+            return [], {}
         raise OSError(error, os.strerror(error))
     data = buffer.raw[:size.value]
     argc = int.from_bytes(data[:4], sys.byteorder)
     fields = data[data.index(b"\0", 4):].lstrip(b"\0").split(b"\0")
     args = [os.fsdecode(value) for value in fields[:argc]]
-    block = next((os.fsdecode(value[10:]) for value in fields[argc:] if value.startswith(b"REX_BLOCK=")), None)
-    return args, block
+    rex_env = dict(os.fsdecode(value).split("=", 1) for value in fields[argc:]
+                   if value.startswith((b"REX_BLOCK=", b"REX_SERVER=")))
+    return args, rex_env
 
 
 def register_cli(db, pid, processes):
@@ -144,12 +145,15 @@ def worker_state(pid, processes, hook_state):
         ancestor = int(fields[1])
     else:
         return hook_state
-    _, block = process_arguments(pid)
+    _, rex_env = process_arguments(pid)
+    block = rex_env.get("REX_BLOCK")
     if not block:
         return hook_state
-    result = subprocess.run([fields[8], "--autostart=false", "block", "call", "-s", block,
-                             "-b", block, "program_status"], capture_output=True, text=True)
+    command = [fields[8], "--autostart=false", "block", "call", "-s", block, "-b", block, "program_status"]
+    result = subprocess.run(command, env={**os.environ, **rex_env}, capture_output=True, text=True)
     if result.returncode:
+        if rex_env.get("REX_SERVER") and f'no open block has ID "{block}"' in result.stderr:
+            return None
         logging.warning("Rex program_status pid=%s: %s", pid, result.stderr.strip())
         return hook_state
     for record in json.loads(result.stdout)["records"]:
@@ -184,10 +188,18 @@ def render(db):
         if not fields or (birth and birth != " ".join(fields[3:8])):
             if db.execute("delete from instances where pid=? and birth is ?", (pid, birth)).rowcount:
                 logging.debug("exit pid=%s", pid)
-    records = db.execute("select pid,case when session is null then 'unbound' else state end,worker,color,birth from instances order by started,pid").fetchall()
-    live = [(pid, worker_state(pid, processes, state), worker, color)
-            for pid, state, worker, color, _ in records]
-    births = {row[0]: row[4] for row in records}
+    records = db.execute("""select pid, case when session is null then 'unbound' else state end,
+                                   worker, color, birth
+                            from instances where block_closed=0 order by started,pid""").fetchall()
+    live = []
+    births = {}
+    for pid, state, worker, color, birth in records:
+        state = worker_state(pid, processes, state)
+        if state is None:
+            db.execute("update instances set block_closed=1 where pid=? and birth=?", (pid, birth))
+            continue
+        live.append((pid, state, worker, color))
+        births[pid] = birth
     wanted = set()
     args = []
     scenes = []
@@ -287,7 +299,7 @@ def register(db, pid, started, birth, tty):
     changed = db.execute("""insert into instances(pid,started,state,location,birth,worker,color)
         values(?,?,'idle',?,?,?,?) on conflict(pid) do update set started=excluded.started,
         state='idle',location=excluded.location,birth=excluded.birth,worker=excluded.worker,color=excluded.color,
-        session=null,pending_question=0 where instances.birth is not excluded.birth""",
+        session=null,pending_question=0,block_closed=0 where instances.birth is not excluded.birth""",
         (pid, started, location, birth, worker, choose_color(db))).rowcount
     if changed:
         logging.debug("register pid=%s worker=%02d state=idle", pid, worker)
@@ -318,7 +330,7 @@ def menu_binary():
 
 def prepare_instances(db):
     db.execute("create table if not exists instances(pid integer primary key, started integer, state text, location text, session text)")
-    additions = {"birth": "text", "worker": "integer", "color": "integer",
+    additions = {"block_closed": "integer not null default 0", "birth": "text", "worker": "integer", "color": "integer",
                  "pending_question": "integer not null default 0"}
 
     def columns():
@@ -370,7 +382,7 @@ def main():
             listing = subprocess.check_output(["ps", "-U", str(os.getuid()), "-o", "pid=,lstart="], text=True)
             births = {int(pid): " ".join(start) for pid, *start in
                       (line.split() for line in listing.splitlines() if line.strip())}
-            for pid, location, worker, birth in db.execute("select pid,location,worker,birth from instances order by started,pid"):
+            for pid, location, worker, birth in db.execute("select pid,location,worker,birth from instances where block_closed=0 order by started,pid"):
                 if pid not in births or (birth and births[pid] != birth):
                     continue
                 # Older registrations include the tmux pane address before the directory.
