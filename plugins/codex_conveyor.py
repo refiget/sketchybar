@@ -20,6 +20,7 @@ CARD_COLORS = (
 )
 SLOT, BASE, HEIGHT = 74, 104, 60  # 2x pixels
 SHIFT_DURATION = 0.42
+BELT_LAYOUT_VERSION = 2
 
 
 @lru_cache(maxsize=40)
@@ -76,12 +77,11 @@ def picture(width, workers, positions, lifts, claw, phase, hidden=0, duplicate_f
     belt = belt_frames()[phase]
     # The last roller sits inside the feeder mouth.
     end = left + 101
-    start = 0 if workers else max(0, left + 3)
     tread = belt.crop((12, 0, 132, belt.height))
-    for x in range(end - 8, start + 7, -tread.width):
-        span = min(tread.width, x - start - 7)
+    for x in range(end - 8, 7, -tread.width):
+        span = min(tread.width, x - 7)
         canvas.alpha_composite(tread.crop((tread.width-span, 0, tread.width, belt.height)), (x-span, 52))
-    canvas.alpha_composite(belt.crop((0, 0, 7, belt.height)), (start, 52))
+    canvas.alpha_composite(belt.crop((0, 0, 7, belt.height)), (0, 52))
     canvas.alpha_composite(belt.crop((144, 0, 152, belt.height)), (end-8, 52))
     stripe_period = len(belt_frames())
     for pid, state, employee, color in workers:
@@ -167,7 +167,7 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
     departed = [p for p,*_ in before if p not in ids]
     arrived = {p for p,*_ in target} - {p for p,*_ in before}
     animate = not fresh and (departed or arrived)
-    signature = json.dumps([width, target, hidden, duplicates])
+    signature = json.dumps([width, target, hidden, duplicates, BELT_LAYOUT_VERSION])
     cache.mkdir(parents=True, exist_ok=True)
     active = cache/f"{screen}.belt"
     if active.exists() and row and row[0]==signature and not fresh and not animate:
