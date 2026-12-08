@@ -22,15 +22,19 @@
 | --- | --- |
 | ![黄牌员工，脚下是黄黑斜纹](previews/codex-monitor/working.png) | ![同一名员工恢复深色工位牌和普通传送带](previews/codex-monitor/idle.png) |
 
-### 员工图鉴
-
-[![传送带的 20 名员工，图下编号对应原画文件名](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
-
 [查看工位状态、Rex 接入与 tmux Hook 配置位置](docs/codex-monitor.md)
 
-[员工原画与传送带素材](icons/codex-monitor)、[展示 GIF](previews/codex-monitor) 和[早期设计稿](presets/codex-monitor) 可分别浏览。
+## 勿扰模式
 
-20 位员工的动作 GIF 按编号归档为[眨眼](presets/codex-monitor/workstations-actions/blink)和[低头](presets/codex-monitor/workstations-actions/nod)两组，可在[动作审核页](previews/codex-monitor/employee-actions-review.html)并排播放。
+开启 macOS 勿扰时，淡紫色从聚焦应用图标旁的笔迹起点向右扫过，依次经过笔尖和笔帽。传送带的机械臂夹走微信，把月牙放入原来的槽位。退出勿扰时，荧光笔沿同一方向恢复黄绿色，机械臂夹走月牙并放回微信。
+
+### 进入勿扰
+
+![荧光笔从左向右变成淡紫色，机械臂夹走微信并放入月牙](previews/focus/enter.gif)
+
+### 退出勿扰
+
+![荧光笔恢复黄绿色，机械臂夹走月牙并放回微信](previews/focus/exit.gif)
 
 ## 使用这套配置
 
@@ -104,4 +108,9 @@ tail -n 40 /opt/homebrew/var/log/sketchybar/sketchybar.err.log
 tail -n 40 "/tmp/yabai_${USER}.err.log"
 ```
 
-截至 2026‑12‑05，已在本机内建屏核对服务、宏绑定、整栏重载、页签和状态图标。切换 Space 的实测耗时随系统负载变化。外接屏热插拔和微信登录、退出的完整流程还需要实机验证。
+## 附录：员工图鉴
+
+[![传送带的 20 名员工，图下编号对应原画文件名](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
+
+
+

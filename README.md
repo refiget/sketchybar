@@ -22,15 +22,19 @@ Click the OpenAI logo to see every worker and working directory in launch order,
 | --- | --- |
 | ![Amber card with a striped belt](previews/codex-monitor/working.png) | ![The same worker on its assigned dark card](previews/codex-monitor/idle.png) |
 
-### Worker portraits
-
-[![All 20 conveyor workers, labeled with their artwork IDs](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
-
 [Worker states, Rex integration, and tmux hook configuration (Chinese)](docs/codex-monitor.md)
 
-Worker portraits and live conveyor sprites are in [icons/codex-monitor](icons/codex-monitor). The [showcase GIFs](previews/codex-monitor) and [earlier art studies](presets/codex-monitor) are stored separately.
+## Do Not Disturb
 
-The [blink](presets/codex-monitor/workstations-actions/blink) and [nod](presets/codex-monitor/workstations-actions/nod) folders hold one GIF per employee. The [motion review page](previews/codex-monitor/employee-actions-review.html) plays all 20 pairs side by side.
+When macOS enters Do Not Disturb, lavender sweeps from the focused app along the highlighter stroke to the nib and cap. The conveyor claw lifts WeChat and lowers a crescent moon into the same slot. When Do Not Disturb ends, the original color sweeps back in the same direction and the claw puts WeChat back.
+
+### Entering Do Not Disturb
+
+![The highlighter turns lavender from left to right as the claw swaps WeChat for the moon](previews/focus/enter.gif)
+
+### Leaving Do Not Disturb
+
+![The highlighter returns to yellow-green as the claw swaps the moon for WeChat](previews/focus/exit.gif)
 
 ## Setup
 
@@ -102,4 +106,6 @@ tail -n 40 /opt/homebrew/var/log/sketchybar/sketchybar.err.log
 tail -n 40 "/tmp/yabai_${USER}.err.log"
 ```
 
-As of December 5, 2026, the services, macro bindings, full bar reload, tabs, and status icons had been checked on the built-in display. Space switching times vary with system load. External display hot-plugging and the full WeChat sign-in and sign-out cycle still need verification on hardware.
+## Appendix: Worker portraits
+
+[![All 20 conveyor workers, labeled with their artwork IDs](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
