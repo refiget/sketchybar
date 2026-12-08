@@ -1,0 +1,153 @@
+#!/Users/bob/.local/share/sketchybar-conveyor/bin/python
+import fcntl
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from codex_conveyor import draw_claw, smoothstep
+from highlighter import FOCUS_STATE, do_not_disturb, pen_art, stroke
+
+CONFIG = Path(__file__).resolve().parent.parent
+CACHE = FOCUS_STATE.parent
+ASSERTIONS = Path.home() / "Library/DoNotDisturb/DB/Assertions.json"
+MODE = "com.apple.donotdisturb.mode.default"
+MOON = CONFIG / "icons/focus/do-not-disturb.png"
+SLOT = r"/^status[.][0-9][0-9]*[.]wechat$/"
+SKETCHYBAR = "/opt/homebrew/bin/sketchybar"
+
+
+def system_focus():
+    data = json.loads(ASSERTIONS.read_text())
+    return any(record["assertionDetails"]["assertionDetailsModeIdentifier"] == MODE
+               for entry in data["data"] for record in entry.get("storeAssertionRecords", []))
+
+
+def publish(focused):
+    pending = FOCUS_STATE.with_suffix(".tmp")
+    pending.write_text("on\n" if focused else "off\n")
+    pending.replace(FOCUS_STATE)
+
+
+def wechat_icon():
+    try:
+        state = (CACHE / "wechat.state").read_text().strip()
+    except FileNotFoundError:
+        state = "offline"
+    return CONFIG / "icons/wechat" / f"{state}.png"
+
+
+def bar(*args):
+    subprocess.run([SKETCHYBAR, *args], check=True)
+
+
+def render(icon, progress):
+    scale = 128 / 44
+    lift = round(64 * scale * smoothstep((progress - .49) / .43))
+    approach = smoothstep(progress / .30)
+    tip = round((-12 + 14 * approach) * scale) - lift
+    spread = round((15 + 8 * (1 - smoothstep((progress - .30) / .16))) * scale)
+    canvas = Image.new("RGBA", (128, 186))
+    canvas.alpha_composite(icon, (0, 29 - lift))
+    draw_claw(ImageDraw.Draw(canvas), 64, tip, spread, scale=scale)
+    return canvas
+
+
+def query(item):
+    return json.loads(subprocess.check_output([SKETCHYBAR, "--query", item]))
+
+
+def pens(focused):
+    items = query("bar")["items"]
+    for cap in (name for name in items if name.startswith("notch.") and name.endswith(".cap")):
+        screen = cap.split(".")[1]
+        nib = f"notch.{screen}.nib"
+        names = [name for name in items if name.startswith(f"desktop.{screen}.") and name.endswith(".focus")]
+        pieces = []
+        for name in [*names, nib, cap]:
+            geometry = query(name)["geometry"]
+            if geometry["drawing"] != "on":
+                continue
+            background = geometry["background"]["image"]
+            source = Path(background["value"])
+            before = Image.open(source).convert("RGBA")
+            if name in names:
+                target = stroke(before.width // 2, before.height // 2, focused)
+            else:
+                target = pen_art(source.stem.removesuffix("-focus"), focused)
+            after = Image.open(target).convert("RGBA")
+            pieces.append((name, before, after, target, before.width * background["scale"]))
+        yield pieces
+
+
+def animate(outgoing, incoming, focused):
+    pens_by_display = list(pens(focused))
+    before_icon = Image.open(outgoing).convert("RGBA")
+    after_icon = Image.open(incoming).convert("RGBA")
+    totals = [sum(piece[-1] for piece in pen) for pen in pens_by_display]
+    with tempfile.TemporaryDirectory(dir=CACHE, prefix="focus-frames-") as frames:
+        edges = {}
+        start = time.monotonic()
+        for index in range(46):
+            t = index * .04
+            frame = Path(frames) / f"icon-{index % 2}.png"
+            render(before_icon if index < 23 else after_icon, t if index < 23 else 1.84 - t).save(frame)
+            changes = ["--set", SLOT, f"background.image={frame}"]
+            # Measure the sweep along the inked pieces, skipping the black notch.
+            progress = smoothstep((t - .49) / .96)
+            for pen, total in zip(pens_by_display, totals):
+                remaining = total * progress
+                for name, before, after, target, width in pen:
+                    edge = round(before.width * max(0, min(1, remaining / width)))
+                    remaining -= width
+                    if edge == edges.get(name, 0):
+                        continue
+                    edges[name] = edge
+                    if edge == before.width:
+                        changes.extend(["--set", name, f"background.image={target}"])
+                    elif edge:
+                        image = before.copy()
+                        image.paste(after.crop((0, 0, edge, after.height)), (0, 0))
+                        path = Path(frames) / f"{name}-{index % 2}.png"
+                        image.save(path)
+                        changes.extend(["--set", name, f"background.image={path}"])
+            bar(*changes)
+            time.sleep(max(0, start + t + .04 - time.monotonic()))
+        bar("--set", SLOT, f"background.image={incoming}")
+        publish(focused)
+
+
+def main():
+    initialize = sys.argv[1:] == ["init"]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with (CACHE / "wechat.lock").open("a") as lock:
+        try:
+            fcntl.lockf(lock, fcntl.LOCK_EX if initialize else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        focused = system_focus()
+        if initialize:
+            publish(focused)
+            return
+        if focused == do_not_disturb():
+            return
+
+        wechat = wechat_icon()
+        outgoing, incoming = (wechat, MOON) if focused else (MOON, wechat)
+        window_queue = CACHE / "windows-events"
+        window_queue.mkdir(exist_ok=True)
+        # Layout and window refreshes can replace the images used by the sweep.
+        with (CONFIG / "plugins/notch").open("rb") as layout, (window_queue / "lock").open("a") as windows:
+            fcntl.flock(layout, fcntl.LOCK_EX)
+            fcntl.flock(windows, fcntl.LOCK_EX)
+            bar("--set", SLOT, "icon.drawing=off")
+            animate(outgoing, incoming, focused)
+    subprocess.run([CONFIG / "plugins/windows"], check=True)
+
+
+if __name__ == "__main__":
+    main()

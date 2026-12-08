@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from highlighter import HEIGHT, ICONS, WING, folio
+from highlighter import HEIGHT, ICONS, WING, do_not_disturb, folio, pen_art
 
 
 def query(*args):
@@ -29,12 +29,14 @@ def input_source():
     return binary
 
 
-def status_items(notched):
+def status_items(notched, focused):
     detail_font = f"label.font=Chakra Petch:Bold:{18 if notched else 16}"
     cache = Path.home() / "Library/Caches/sketchybar"
     state = cache / "wechat.state"
     wechat_icons = ICONS.parent / "wechat"
     last_wechat = wechat_icons / (state.read_text().strip() + ".png") if state.is_file() else None
+    if focused:
+        last_wechat = ICONS.parent / "focus/do-not-disturb.png"
     yield "wechat", [
         f"script={Path(__file__).with_name('wechat')} hover",
         "updates=on", "click_script=/usr/bin/open -b com.tencent.xinWeChat",
@@ -112,12 +114,13 @@ JSON.stringify(result)
     paper_layouts = []
     new_status = False
     input_script = input_source()
+    focused = do_not_disturb()
     input_label = subprocess.check_output([input_script, "--label"], text=True).strip()
     for display in displays:
         width, height = screens.get(str(display["DirectDisplayID"])) or (0, 0)
         screen = display["arrangement-id"]
         prefix = f"status.{screen}."
-        status = [(prefix + item, props) for item, props in status_items(bool(width))]
+        status = [(prefix + item, props) for item, props in status_items(bool(width), focused)]
         wechat, *members = [name for name, _ in status]
         # SketchyBar inserts right-side items from the screen edge inward.
         for name, props in reversed(status):
@@ -172,7 +175,7 @@ JSON.stringify(result)
                 continue
             changes.extend(["background.color=0x00000000", f"background.image.scale={scale / 2}"])
             if part == "cap":
-                changes.extend([f"background.image={ICONS / 'cap.png'}", "background.image.padding_left=0",
+                changes.extend([f"background.image={pen_art('cap', focused)}", "background.image.padding_left=0",
                                 "align=left", "label.drawing=on", f"label={input_label}", "label.align=center",
                                 f"label.width={round(72 * scale)}", f"label.y_offset={round(3 * scale)}", "label.color=0xff262d17",
                                 f"label.font=Chakra Petch:Bold:{12 * scale}", "label.shadow.drawing=on",
@@ -180,7 +183,7 @@ JSON.stringify(result)
                                 "updates=off", "script=:"])
             else:
                 if new:
-                    changes.append(f"background.image={ICONS / 'nib.png'}")
+                    changes.append(f"background.image={pen_art('nib', focused)}")
                 changes.extend(["label.drawing=off", "updates=off"])
     for name in existing - wanted:
         if name.startswith(("notch.", "status.")):
