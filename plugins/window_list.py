@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from highlighter import HEIGHT, ICONS, space_tab, stroke
+from highlighter import HEIGHT, do_not_disturb, pen_art, space_tab, stroke
 from window_title import truncate_title
 
 
@@ -83,15 +83,16 @@ def focus_item(name, windows, last_frame=None):
     win = next((w for w in windows if w["has-focus"] and w["is-visible"]), None)
     # Window titles may contain private text. Persist only a digest.
     content = [win["pid"], win["app"], win["title"]] if win else None
-    signature = hashlib.sha256(json.dumps(content).encode()).hexdigest()
+    focused = do_not_disturb()
+    signature = hashlib.sha256(json.dumps([content, focused]).encode()).hexdigest()
     if previous == signature:
         return
     args = ["sketchybar", "--set", name]
     if width <= 0:
-        args.extend(["drawing=off", "--set", nib, f"background.image={ICONS / 'nib.png'}"])
+        args.extend(["drawing=off", "--set", nib, f"background.image={pen_art('nib', focused)}"])
     else:
-        args.extend(["drawing=on", f"width={width}", f"background.image={stroke(width, height)}"])
-        args.extend(["--set", nib, f"background.image={ICONS / 'writing.png'}", "--set", name])
+        args.extend(["drawing=on", f"width={width}", f"background.image={stroke(width, height, focused)}"])
+        args.extend(["--set", nib, f"background.image={pen_art('writing', focused)}", "--set", name])
     if width > 0 and win and width >= round(34 * scale):
         title = " ".join(win["title"].splitlines()).strip() or win["app"]
         font_size = 14 * scale

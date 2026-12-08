@@ -1,7 +1,12 @@
 #!/bin/zsh -f
 set -eu
 export PATH="/opt/homebrew/bin:$PATH"
+cache="$HOME/Library/Caches/sketchybar"
+focus_state="$cache/do-not-disturb.state"
 if [[ ${1:-} == hover ]]; then
+  if [[ -f "$focus_state" && $(<"$focus_state") == on && ${SENDER:-} == mouse.entered ]]; then
+    exit 0
+  fi
   case ${SENDER:-} in
     mouse.entered) exec sketchybar --set "$NAME" icon.drawing=on ;;
     mouse.exited)  exec sketchybar --set "$NAME" icon.drawing=off ;;
@@ -9,7 +14,6 @@ if [[ ${1:-} == hover ]]; then
   exit 0
 fi
 
-cache="$HOME/Library/Caches/sketchybar"
 state_file="$cache/wechat.state"
 item='/^status[.][0-9][0-9]*[.]wechat$/'
 mkdir -p "$cache"
@@ -24,8 +28,13 @@ else
 fi
 previous=''
 [[ ! -s "$state_file" ]] || previous=$(<"$state_file")
+show_image() {
+  if [[ ! -f "$focus_state" || $(<"$focus_state") != on ]]; then
+    sketchybar --set "$item" "background.image=$CONFIG_DIR/icons/wechat/$1.png"
+  fi
+}
 if [[ ${SENDER:-} != routine && -n "$previous" ]]; then
-  sketchybar --set "$item" "background.image=$CONFIG_DIR/icons/wechat/$previous.png"
+  show_image "$previous"
 fi
 probe="$cache/wechat-menu"
 source_file="$CONFIG_DIR/plugins/wechat-menu.m"
@@ -35,7 +44,7 @@ if [[ ! -x "$probe" || "$source_file" -nt "$probe" ]]; then
 fi
 show_state() {
   [[ -n "$1" && "$1" != "$previous" ]] || return 0
-  sketchybar --set "$item" "background.image=$CONFIG_DIR/icons/wechat/$1.png"
+  show_image "$1"
   print -r -- "$1" > "$state_file"
   previous="$1"
 }

@@ -110,16 +110,28 @@ def picture(width, workers, positions, lifts, claw, phase, hidden=0, duplicate_f
         draw.text((33,28), f"+{hidden}", anchor="mm", fill="#453824", font=overflow_font())
     # Keep the worker behind the feeder housing until it clears the mouth.
     canvas.alpha_composite(machine.crop((152, 0, 256, HEIGHT)), (width-BASE, 0))
-    for x, y, spread in claw or ():
-        if y + 10 < 0:
-            continue
+    if claw:
         draw = ImageDraw.Draw(canvas)
-        for color, weight in [("#32291f", 5), ("#f9e7c4", 2)]:
-            if y >= 0:
-                draw.line((x, 0, x, y), fill=color, width=weight)
-            for sign in (-1, 1):
-                draw.line([(x, y), (x+sign*spread, y+4), (x+sign*(spread-2), y+10)], fill=color, width=weight)
+        for x, y, spread in claw:
+            draw_claw(draw, x, y, spread)
     return canvas
+
+
+def draw_claw(draw, x, y, spread, *, scale=1):
+    joint, tip, inset = (round(value * scale) for value in (4, 10, 2))
+    if y + tip < 0:
+        return
+    for color, weight in [("#32291f", 5), ("#f9e7c4", 2)]:
+        if y >= 0:
+            draw.line((x, 0, x, y), fill=color, width=round(weight * scale))
+        for sign in (-1, 1):
+            draw.line([(x, y), (x+sign*spread, y+joint), (x+sign*(spread-inset), y+tip)],
+                      fill=color, width=round(weight * scale))
+
+
+def smoothstep(value):
+    t = max(0, min(1, value))
+    return t*t*(3-2*t)
 
 
 @lru_cache(maxsize=1)
@@ -198,8 +210,7 @@ def play(db, screen, available, live, fresh, bar, scene, entry, cache, births=No
             while True:
                 elapsed = time.monotonic() - started
                 def ease(start, duration):
-                    t = max(0, min(1, (elapsed-start)/duration))
-                    return t*t*(3-2*t)
+                    return smoothstep((elapsed-start)/duration)
                 approach = ease(0, .30)
                 pinch = ease(.30, .16)
                 raise_arm = ease(.49, .43)

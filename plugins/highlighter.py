@@ -9,6 +9,25 @@ WING = 74
 ICONS = Path(__file__).resolve().parents[1] / "icons/highlighter"
 CACHE = Path.home() / "Library/Caches/sketchybar/highlighter"
 
+FOCUS_STATE = CACHE.parent / "do-not-disturb.state"
+
+
+def do_not_disturb():
+    try:
+        return FOCUS_STATE.read_text().strip() == "on"
+    except FileNotFoundError:
+        return False
+
+
+def pen_art(name, focused):
+    return ICONS / (f"{name}-focus.png" if focused else f"{name}.png")
+
+
+def focus_color(color):
+    red, green, blue, alpha = color
+    return bytes((max(0, red - 15), max(0, green - 39), min(255, blue + 117), alpha))
+
+
 LEADING_EDGE = (13, 5) + (3,) * 5 + (2,) * 12
 MARKER_FILL = bytes((226, 230, 117, 239))
 INK = ((bytes((218, 224, 110, 234)),) + (MARKER_FILL,) * 14
@@ -28,8 +47,9 @@ def write_png(target, width, height, pixels):
     return target
 
 
-def stroke(width, height):
-    target = CACHE / f"stroke-{width}x{height}.png"
+def stroke(width, height, focused=False):
+    variant = "-focus" if focused else ""
+    target = CACHE / f"stroke{variant}-{width}x{height}.png"
     if target.exists() and target.stat().st_mtime_ns >= Path(__file__).stat().st_mtime_ns:
         return target
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -37,7 +57,8 @@ def stroke(width, height):
     # The last column meets the wet face of the nib. Only the start of the stroke feathers.
     w, h = 2 * width, 2 * height
     rows = [bytes(1 + 4 * w)] * HEIGHT
-    for y, (inset, color) in enumerate(zip(LEADING_EDGE, INK), start=6):
+    ink = tuple(map(focus_color, INK)) if focused else INK
+    for y, (inset, color) in enumerate(zip(LEADING_EDGE, ink), start=6):
         edge = min(w, round(inset * h / HEIGHT))
         rows[y] = b"\0" + bytes(4 * edge) + color * (w - edge)
     pixels = b"".join(rows[y * HEIGHT // h] for y in range(h))
