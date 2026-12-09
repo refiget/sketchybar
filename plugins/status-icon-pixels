@@ -1,0 +1,11 @@
+#!/bin/zsh -f
+set -eu
+export PATH="/opt/homebrew/bin:$PATH"
+cache="$HOME/Library/Caches/sketchybar"
+source_file="${0:A:h}/status-icon-pixels.m"
+if [[ ! -x "$cache/status-icon-pixels" || "$source_file" -nt "$cache/status-icon-pixels" ]]; then
+  clang -O2 -fobjc-arc -framework AppKit -framework CoreGraphics -framework CoreWLAN "$source_file" -o "$cache/status-icon-pixels.build.$$"
+  mv "$cache/status-icon-pixels.build.$$" "$cache/status-icon-pixels"
+fi
+
+exec "$cache/status-icon-pixels" "$@"
