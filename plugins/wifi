@@ -7,7 +7,7 @@ zmodload zsh/system
 : >> "$cache/wifi.lock"
 zsystem flock -t 6 "$cache/wifi.lock"
 
-changed=$("$CONFIG_DIR/plugins/menu-icon-pixels" WiFi "$cache/wifi-16.png" "$cache/wifi-20.png")
+changed=$("$CONFIG_DIR/plugins/status-icon-pixels" wifi "$cache/wifi-16.png" "$cache/wifi-20.png")
 if [[ -z "$changed" && "${SENDER:-}" == routine ]]; then
   exit 0
 fi

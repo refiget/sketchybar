@@ -70,12 +70,12 @@ To save to the desktop, run `~/.config/sketchybar/preview ~/Desktop/sketchybar.p
 
 | Item | Data source and refresh | What you see |
 |---|---|---|
-| [WeChat](plugins/wechat) | Checks the menu bar item’s window ID and dimensions every second. Matching values allow the plugin to reuse its cache. An unread badge can change without resizing the icon, so the plugin normally takes a fresh capture every 5 seconds. After repeated failures, the interval can grow to 30 seconds. | Green means there is no message alert. An unread count or red dot on the system icon adds a red dot to the upper-right corner of the bar icon. Gray means the plugin could not find the menu bar icon. Check WeChat itself for login status. |
-| [Wi-Fi](plugins/wifi) | Captures the Wi-Fi menu bar item from Control Center every 30 seconds and after a network change or wake. | A pixel rendering of the system icon, including its hotspot variant. |
-| [Battery](plugins/battery) | Reads the charge level with `pmset -g batt` every 60 seconds and after a power source change or wake. Captures the system icon the first time it encounters a particular combination of states. | The cache distinguishes power source, charging stage, charge level, power mode, and appearance. Icons are 22 px on the built-in notched display and 16 px on standard displays. The percentage can update even if a new icon capture fails. |
+| [WeChat](plugins/wechat) | Queries WeChat’s application badge with `lsappinfo` every second. | Gray means WeChat is closed. Green means the badge is empty. A red dot indicates a badge. |
+| [Wi-Fi](plugins/wifi) | Reads Wi‑Fi power and signal strength through CoreWLAN every 30 seconds, on network changes, and on wake. | The pixel icon reflects power and signal strength. |
+| [Battery](plugins/battery) | Reads the charge level and charging state with `pmset -g batt` every 60 seconds, on power changes, and on wake. | Shows the percentage and a lightning bolt while charging. |
 | [Clock](plugins/clock) | Reads local time every 30 seconds and formats the date using the C locale. | English weekday and month names with a 24-hour clock. Fixed-width digits keep the bar steady when the minute changes. A new minute may appear at the next refresh. |
 
-System icon capture uses ScreenCaptureKit and requires Screen Recording permission. If the menu bar is hidden, the Mac has just woken up, or permissions are misconfigured, a capture may time out or return a transparent image. The bar keeps the last successful icon. If the first capture fails, the space may stay blank. The WeChat plugin reads only the menu bar icon and never accesses message text.
+The status items render local pixel icons. Screen Recording permission is needed when using the screenshot preview.
 
 ## Dependencies and maintenance
 
@@ -96,7 +96,7 @@ sketchybar --reload
 
 Reload the bar after editing `sketchybarrc`. After editing `yabairc`, run `yabai --restart-service` to run the configuration again. Changes to `spaces.py` take effect the next time a macro calls it. To apply border changes, run `~/.config/borders/bordersrc`.
 
-Runtime files live in `~/Library/Caches/sketchybar/`, including pixel app icons, strokes and tabs, the last successful system icon captures, native helpers, and `space-tabs.json`. Space switching and background reordering share a separate lock at `~/Library/Caches/yabai-spaces.lock`. If an icon looks wrong, inspect the corresponding bar item and its error log. Keeping the cache lets you compare the loaded image with the icon on screen.
+Runtime files live in `~/Library/Caches/sketchybar/`, including pixel app icons, strokes and tabs, rendered status icons, native helpers, and `space-tabs.json`. Space switching and background reordering share a separate lock at `~/Library/Caches/yabai-spaces.lock`. If an icon looks wrong, inspect the corresponding bar item and its error log. Keeping the cache lets you compare the loaded image with the icon on screen.
 
 ```sh
 # The 1 in each item name is the display arrangement ID from --query displays.
