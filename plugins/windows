@@ -11,7 +11,7 @@ unless (-d $queue) {
 
 my $name = $ENV{NAME} // '';
 my $sender = $ENV{SENDER} // '';
-my $event = $name =~ /\.focus$/ ? 'focus'
+my $event = ($name =~ /\.focus$/ || $sender eq 'display_change') ? 'focus'
           : $sender =~ /^(space_change|space_windows_change|space_order_changed)$/ ? 'spaces'
           : 'layout';
 open(my $marker, '>>', "$queue/$event") or die "mark $event: $!";

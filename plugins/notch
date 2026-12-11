@@ -5,6 +5,8 @@ import time
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from highlighter import HEIGHT, ICONS, WING, do_not_disturb, folio, pen_art
 
@@ -13,12 +15,20 @@ CACHE = Path.home() / "Library/Caches/sketchybar"
 STATE = CACHE / "display-layout.json"
 
 
+class QueryUnavailable(ValueError):
+    pass
+
+
 def query(*args):
     data = subprocess.check_output(args, timeout=3)
     if not data.strip() and args[0] == "sketchybar":
         time.sleep(0.03)
         data = subprocess.check_output(args, timeout=3)
-    return json.loads(data)
+    try:
+        return json.loads(data)
+    except json.JSONDecodeError as error:
+        source = "AppKit screens" if args[0] == "osascript" else " ".join(args)
+        raise QueryUnavailable(f"{source}: bytes={len(data)} {error}") from error
 
 
 def input_source():
@@ -92,10 +102,6 @@ def status_items(notched, focused):
         ]
 
 
-class InventoryUnavailable(Exception):
-    pass
-
-
 def read_inventory():
     screens = query("osascript", "-l", "JavaScript", "-e", """
 ObjC.import('AppKit')
@@ -114,7 +120,7 @@ JSON.stringify(result)
 """)
     displays = query("sketchybar", "--query", "displays")
     if not displays or {str(d["DirectDisplayID"]) for d in displays} != set(screens):
-        raise InventoryUnavailable("display inventory incomplete")
+        raise QueryUnavailable("display inventory incomplete")
     return screens, displays
 
 
@@ -239,47 +245,80 @@ def refresh_layout(screens, displays):
 
 def main():
     started = time.monotonic()
-    CACHE.mkdir(parents=True, exist_ok=True)
-    ticket = CACHE / "display-layout.request"
-    request = ticket.with_suffix(f".{os.getpid()}")
-    token = str(time.monotonic_ns())
-    request.write_text(token)
-    request.replace(ticket)
+    token = f"{time.time_ns()}-{os.getpid()}"
     log = Path.home() / "Library/Logs/sketchybar/layout.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     event = os.environ.get("SENDER", "startup")
-    def record(message):
-        with log.open("a") as stream:
-            print(time.strftime("%Y-%m-%d %H:%M:%S"), event, message, file=stream)
 
+    def record(message):
+        stamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        elapsed = (time.monotonic() - started) * 1000
+        with log.open("a") as stream:
+            print(f"{stamp} {event} trace={token} elapsed_ms={elapsed:.0f} {message}", file=stream)
+
+    record("begin")
+    try:
+        update_layout(token, record)
+    except Exception as error:
+        record(f"failed {type(error).__name__}: {error}")
+        raise
+    record("end")
+
+
+def update_layout(token, record):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    ticket = CACHE / "display-layout.request"
+    request = ticket.with_suffix(f".{os.getpid()}")
+    request.write_text(token)
+    request.replace(ticket)
+    waiting = time.monotonic()
     with open(__file__, "rb") as layout:
         fcntl.flock(layout, fcntl.LOCK_EX)
-        for attempt in range(5):
-            if ticket.read_text() != token:
-                record("coalesced")
+        acquired = time.monotonic()
+        record(f"lock_ms={(acquired-waiting)*1000:.0f}")
+        # Let notifications from the same display transition publish their tickets.
+        if os.environ.get("SENDER") in ("system_woke", "display_layout"):
+            time.sleep(0.025)
+        attempt = 0
+        while True:
+            attempt += 1
+            latest = ticket.read_text()
+            if latest != token:
+                record(f"coalesced into={latest}")
                 return
+            stage = "inventory"
+            query_started = time.monotonic()
             try:
                 screens, displays = read_inventory()
                 inventory = time.monotonic()
+                mapping = ",".join(f"{d['arrangement-id']}:{d['UUID']}" for d in displays)
+                record(f"inventory_ms={(inventory-query_started)*1000:.0f} attempts={attempt} displays={mapping}")
+                stage = "layout"
+                new_status, changed = refresh_layout(screens, displays)
                 break
-            except (InventoryUnavailable, json.JSONDecodeError, subprocess.SubprocessError) as error:
-                record(str(error))
-                if attempt == 4:
-                    raise
-                time.sleep(0.15 * (attempt + 1))
-        new_status, changed = refresh_layout(screens, displays)
+            except (QueryUnavailable, subprocess.TimeoutExpired) as error:
+                record(f"{stage} attempt={attempt} error={error}")
+                time.sleep(min(0.15 * attempt, 3))
         ready = time.monotonic()
-        record(f"inventory_ms={(inventory-started)*1000:.0f} layout_ms={(ready-inventory)*1000:.0f} "
+        record(f"layout_ms={(ready-inventory)*1000:.0f} "
                f"layout_changed={int(changed)}")
     if not changed:
         return
     plugins = ["windows", "codex-monitor"]
     if new_status:
         plugins.extend(("clock", "battery", "wifi", "wechat"))
-    children = [(plugin, subprocess.Popen([Path(__file__).with_name(plugin)])) for plugin in plugins]
-    failed = [plugin for plugin, child in children if child.wait()]
+
+    def run_plugin(plugin):
+        start = time.monotonic()
+        record(f"plugin={plugin} start")
+        result = subprocess.run([Path(__file__).with_name(plugin)])
+        record(f"plugin={plugin} duration_ms={(time.monotonic()-start)*1000:.0f} exit={result.returncode}")
+        return result.returncode
+
+    with ThreadPoolExecutor(max_workers=len(plugins)) as pool:
+        failed = [name for name, code in zip(plugins, pool.map(run_plugin, plugins)) if code]
     if failed:
-        sys.exit("SketchyBar update failed: " + ", ".join(failed))
+        raise RuntimeError("SketchyBar update failed: " + ", ".join(failed))
 
 
 if __name__ == "__main__":
