@@ -112,12 +112,12 @@ def focus_item(name, windows, last_frame=None):
     store_cache(cache, json.dumps([width, height, signature]))
 
 
-def tab_style(prefix, number_width, apps, paper, active):
+def tab_style(prefix, number_slot, icon_slot, apps, paper, active):
     style = ["--set", prefix + "number", f"label.highlight={'on' if active else 'off'}"]
     if paper:
-        style.extend(["--set", prefix + "tab", f"background.image={space_tab(number_width + 11, active, True, not apps)}"])
+        style.extend(["--set", prefix + "tab", f"background.image={space_tab(number_slot, active, True, not apps)}"])
         for i, app in enumerate(apps):
-            tile = space_tab(26, active, False, i + 1 == len(apps))
+            tile = space_tab(icon_slot, active, False, i + 1 == len(apps))
             style.extend(["--set", prefix + "app." + app, f"background.image={tile}"])
     else:
         border, fill = ("0xff8acbff", "0xf2272c32") if active else ("0x008acbff", "0xeb202329")
@@ -164,6 +164,9 @@ def refresh(rebuild=False):
     focus_items = []
     for display in displays:
         large = bool(graphics.CGDisplayIsBuiltin(display["DirectDisplayID"]))
+        icon_scale = 1.25 if large else 1
+        icon_slot = round(16 * icon_scale) + 6
+        left, right = (6, 5) if large else (5, 4)
         screen = display["arrangement-id"]
         desktop = f"desktop.{display['DirectDisplayID']}.{screen}"
         paper = f"notch.{screen}.nib" in items
@@ -198,22 +201,23 @@ def refresh(rebuild=False):
                             f"label.font=Chakra Petch:Bold:{20 if large else 17}",
                             f"label.width={number_width}", "label.align=center",
                             f"label.color={'0xff35392d' if paper else '0xffc9d0d7'}", f"label.highlight_color={'0xff252720' if paper else '0xfff6f8fa'}",
-                            f"padding_left={6 if large else 5}", f"padding_right={5 if large else 4}"])
+                            f"padding_left={left}", f"padding_right={right}"])
             for app, pid in sorted(apps[index].items()):
                 item = prefix + "app." + app
                 members.append(item)
                 if item not in existing_names:
                     changes.extend(["--add", "item", item, "left"])
                 changes.extend(["--set", item,
-                                f"display={screen}", "icon.drawing=off", "label.drawing=off", f"width={26 if large else 20}",
+                                f"display={screen}", "icon.drawing=off", "label.drawing=off", f"width={icon_slot}",
                                 "background.drawing=on", "background.color=0x00000000"])
                 image = pixel_icon(app, pid)
                 if paper:
-                    changes.extend(["icon.drawing=on", "icon.width=26", "icon.background.drawing=on",
+                    changes.extend(["icon.drawing=on", f"icon.width={icon_slot}", "icon.background.drawing=on",
                                     "icon.background.color=0x00000000", f"icon.background.image={image}",
-                                    "icon.background.image.scale=1.25", "background.image.scale=1"])
+                                    f"icon.background.image.scale={icon_scale}", "icon.background.image.padding_left=3",
+                                    "background.image.scale=1"])
                 else:
-                    changes.extend(["icon.background.drawing=off", f"background.image={image}", f"background.image.scale={1.25 if large else 1}"])
+                    changes.extend(["icon.background.drawing=off", f"background.image={image}", f"background.image.scale={icon_scale}"])
             frame = prefix + "frame"
             group.extend([*members, frame])
             if [name for name in existing if name.startswith(prefix)] != group:
@@ -225,7 +229,7 @@ def refresh(rebuild=False):
                                 "background.border_width=2", "background.border_color=0x008acbff"])
             wanted.extend(group)
             for selected in (False, True):
-                style = tab_style(prefix, number_width, sorted(apps[index]), paper, selected)
+                style = tab_style(prefix, left + number_width + right, icon_slot, sorted(apps[index]), paper, selected)
                 tabs[str(index)][selected].extend(style)
                 if selected == focused:
                     changes.extend(style)
