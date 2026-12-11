@@ -135,12 +135,19 @@ def refresh(rebuild=False):
         apps[window["space"]][window["app"]] = window["pid"]
 
     topology = [[s["index"], sorted(apps[s["index"]])] for s in spaces]
-    fingerprint = hashlib.sha256(json.dumps(topology).encode()).hexdigest()
+    items = query("sketchybar", "--query", "bar")["items"]
+    existing = [name for name in items if name.startswith("desktop.")]
+    existing_names = set(existing)
+    displays = query("sketchybar", "--query", "displays")
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    screens = [(d["UUID"], d["DirectDisplayID"], d["arrangement-id"], d["frame"],
+                f"notch.{d['arrangement-id']}.nib" in items) for d in displays]
+    fingerprint = hashlib.sha256(json.dumps([topology, screens]).encode()).hexdigest()
     layout_cache = CACHE / "space-tabs.json"
     active = next((str(s["index"]) for s in spaces if s["has-focus"]), "")
     if not rebuild and layout_cache.is_file():
         saved = json.loads(layout_cache.read_bytes())
-        if saved.get("titles") is not None and saved["fingerprint"] == fingerprint:
+        if saved.get("items") == existing and saved["fingerprint"] == fingerprint:
             previous = saved["active"]
             if previous != active:
                 update = saved["tabs"].get(previous, [[], []])[0] + saved["tabs"].get(active, [[], []])[1]
@@ -151,11 +158,6 @@ def refresh(rebuild=False):
             for name in saved["titles"]:
                 focus_item(name, windows)
             return
-    items = query("sketchybar", "--query", "bar")["items"]
-    existing = [name for name in items if name.startswith("desktop.")]
-    existing_names = set(existing)
-    displays = query("sketchybar", "--query", "displays")
-    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     tabs = {str(s["index"]): [[], []] for s in spaces}
     wanted = []
     changes = []
@@ -190,26 +192,28 @@ def refresh(rebuild=False):
             number = prefix + "number"
             members = [number]
             if number not in existing_names:
-                changes.extend(["--add", "item", number, "left", "--set", number,
-                                f"display={screen}", "icon.drawing=off", f"label={index}",
-                                f"label.font=Chakra Petch:Bold:{20 if large else 17}",
-                                f"label.width={number_width}", "label.align=center",
-                                f"label.color={'0xff35392d' if paper else '0xffc9d0d7'}", f"label.highlight_color={'0xff252720' if paper else '0xfff6f8fa'}",
-                                f"padding_left={6 if large else 5}", f"padding_right={5 if large else 4}"])
+                changes.extend(["--add", "item", number, "left"])
+            changes.extend(["--set", number,
+                            f"display={screen}", "icon.drawing=off", f"label={index}",
+                            f"label.font=Chakra Petch:Bold:{20 if large else 17}",
+                            f"label.width={number_width}", "label.align=center",
+                            f"label.color={'0xff35392d' if paper else '0xffc9d0d7'}", f"label.highlight_color={'0xff252720' if paper else '0xfff6f8fa'}",
+                            f"padding_left={6 if large else 5}", f"padding_right={5 if large else 4}"])
             for app, pid in sorted(apps[index].items()):
                 item = prefix + "app." + app
                 members.append(item)
                 if item not in existing_names:
-                    changes.extend(["--add", "item", item, "left", "--set", item,
-                                    f"display={screen}", "icon.drawing=off", "label.drawing=off", f"width={26 if large else 20}",
-                                    "background.drawing=on", "background.color=0x00000000"])
-                    image = pixel_icon(app, pid)
-                    if paper:
-                        changes.extend(["icon.drawing=on", "icon.width=26", "icon.background.drawing=on",
-                                        "icon.background.color=0x00000000", f"icon.background.image={image}",
-                                        "icon.background.image.scale=1.25"])
-                    else:
-                        changes.extend([f"background.image={image}", f"background.image.scale={1.25 if large else 1}"])
+                    changes.extend(["--add", "item", item, "left"])
+                changes.extend(["--set", item,
+                                f"display={screen}", "icon.drawing=off", "label.drawing=off", f"width={26 if large else 20}",
+                                "background.drawing=on", "background.color=0x00000000"])
+                image = pixel_icon(app, pid)
+                if paper:
+                    changes.extend(["icon.drawing=on", "icon.width=26", "icon.background.drawing=on",
+                                    "icon.background.color=0x00000000", f"icon.background.image={image}",
+                                    "icon.background.image.scale=1.25", "background.image.scale=1"])
+                else:
+                    changes.extend(["icon.background.drawing=off", f"background.image={image}", f"background.image.scale={1.25 if large else 1}"])
             frame = prefix + "frame"
             group.extend([*members, frame])
             if [name for name in existing if name.startswith(prefix)] != group:
@@ -250,7 +254,7 @@ def refresh(rebuild=False):
     # The stroke width depends on the updated Space frames' onscreen bounds.
     for name, last_frame in focus_items:
         focus_item(name, windows, last_frame)
-    store_cache(layout_cache, json.dumps({"fingerprint": fingerprint, "tabs": tabs, "active": active, "titles": [name for name, _ in focus_items]}))
+    store_cache(layout_cache, json.dumps({"fingerprint": fingerprint, "items": wanted, "tabs": tabs, "active": active, "titles": [name for name, _ in focus_items]}))
 
 
 if __name__ == "__main__":
