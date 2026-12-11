@@ -9,6 +9,10 @@ from pathlib import Path
 from highlighter import HEIGHT, ICONS, WING, do_not_disturb, folio, pen_art
 
 
+CACHE = Path.home() / "Library/Caches/sketchybar"
+STATE = CACHE / "display-layout.json"
+
+
 def query(*args):
     data = subprocess.check_output(args, timeout=3)
     if not data.strip() and args[0] == "sketchybar":
@@ -19,7 +23,7 @@ def query(*args):
 
 def input_source():
     source = Path(__file__).with_name("input-source.m")
-    binary = Path.home() / "Library/Caches/sketchybar/input-source"
+    binary = CACHE / "input-source"
     if not binary.is_file() or source.stat().st_mtime_ns > binary.stat().st_mtime_ns:
         binary.parent.mkdir(parents=True, exist_ok=True)
         build = binary.with_suffix(f".build.{os.getpid()}")
@@ -31,8 +35,7 @@ def input_source():
 
 def status_items(notched, focused):
     detail_font = f"label.font=Chakra Petch:Bold:{18 if notched else 16}"
-    cache = Path.home() / "Library/Caches/sketchybar"
-    state = cache / "wechat.state"
+    state = CACHE / "wechat.state"
     wechat_icons = ICONS.parent / "wechat"
     last_wechat = wechat_icons / (state.read_text().strip() + ".png") if state.is_file() else None
     if focused:
@@ -52,7 +55,7 @@ def status_items(notched, focused):
         *([f"background.image={last_wechat}"] if last_wechat and last_wechat.is_file() else []),
     ]
     wifi_size = 20 if notched else 16
-    last_wifi = cache / f"wifi-{wifi_size}-current"
+    last_wifi = CACHE / f"wifi-{wifi_size}-current"
     yield f"wifi{wifi_size}", [
         "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=0x00000000",
         "background.image.scale=1", f"width={36 if notched else 30}",
@@ -89,7 +92,11 @@ def status_items(notched, focused):
         ]
 
 
-def refresh_layout():
+class InventoryUnavailable(Exception):
+    pass
+
+
+def read_inventory():
     screens = query("osascript", "-l", "JavaScript", "-e", """
 ObjC.import('AppKit')
 ObjC.import('CoreGraphics')
@@ -100,25 +107,47 @@ for (let i=0; i<screens.count; ++i) {
     const left = s.auxiliaryTopLeftArea
     const right = s.auxiliaryTopRightArea
     const id = s.deviceDescription.objectForKey('NSScreenNumber').intValue
-    result[id] = $.CGDisplayIsBuiltin(id) && left.size.width && right.size.width
-        ? [right.origin.x - left.origin.x - left.size.width, s.safeAreaInsets.top] : null
+    result[id] = {scale: s.backingScaleFactor, notch: $.CGDisplayIsBuiltin(id) && left.size.width && right.size.width
+        ? [right.origin.x - left.origin.x - left.size.width, s.safeAreaInsets.top] : null}
 }
 JSON.stringify(result)
 """)
     displays = query("sketchybar", "--query", "displays")
+    if not displays or {str(d["DirectDisplayID"]) for d in displays} != set(screens):
+        raise InventoryUnavailable("display inventory incomplete")
+    return screens, displays
+
+
+def refresh_layout(screens, displays):
     bar = query("sketchybar", "--query", "bar")
     existing = set(bar["items"])
-    reference_width, reference_height = next((size for size in screens.values() if size), (185, HEIGHT))
+    reference = next((s["notch"] for s in screens.values() if s["notch"]), [185, HEIGHT])
+    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    profiles = state.get("profiles", {})
+    previous = state.get("active", {})
+    active = {d["UUID"]: d["arrangement-id"] for d in displays}
+    revision = Path(__file__).stat().st_mtime_ns
     wanted = set()
     changes = []
     paper_layouts = []
     new_status = False
-    input_script = input_source()
-    focused = do_not_disturb()
-    input_label = subprocess.check_output([input_script, "--label"], text=True).strip()
+    input_script = None
     for display in displays:
-        width, height = screens.get(str(display["DirectDisplayID"])) or (0, 0)
+        geometry = screens[str(display["DirectDisplayID"])]
+        width, height = geometry["notch"] or (0, 0)
         screen = display["arrangement-id"]
+        uuid = display["UUID"]
+        signature = [geometry, display["frame"], bar["height"], bar["padding_left"],
+                     bar["padding_right"], reference if not width else None, revision]
+        profile = profiles.get(uuid, {})
+        if (previous.get(uuid) == screen and profile.get("signature") == signature
+                and set(profile["items"]) <= existing and "input_source_status" in existing):
+            wanted.update(profile["items"])
+            continue
+        if input_script is None:
+            input_script = input_source()
+            focused = do_not_disturb()
+            input_label = subprocess.check_output([input_script, "--label"], text=True).strip()
         prefix = f"status.{screen}."
         status = [(prefix + item, props) for item, props in status_items(bool(width), focused)]
         wechat, *members = [name for name, _ in status]
@@ -143,15 +172,14 @@ JSON.stringify(result)
         changes.extend(["--set", frame, f"display={screen}", "background.drawing=on",
                         f"background.color={'0x00000000' if width else '0xeb202329'}", f"background.height={32 if width else 26}",
                         "background.corner_radius=6"])
-        wanted.update(name for name, _ in status)
-        wanted.add(frame)
+        items = [wechat, *members, frame]
         if width:
             changes.extend(["--bar", f"notch_display_height={round(height)}"])
         else:
             height = bar["height"]
-            width = reference_width * height / reference_height
+            width = reference[0] * height / reference[1]
         anchor = f"notch.{screen}.paper"
-        wanted.add(anchor)
+        items.append(anchor)
         if anchor not in existing:
             changes.extend(["--add", "item", anchor, "left"])
         changes.extend(["--move", anchor, "before", "clock_status"])
@@ -163,7 +191,7 @@ JSON.stringify(result)
         wing = round(WING * scale)
         for part, length in (("nib", wing), ("barrel", round(width)), ("cap", wing)):
             name = f"notch.{screen}.{part}"
-            wanted.add(name)
+            items.append(name)
             new = name not in existing
             if new:
                 changes.extend(["--add", "item", name, "center"])
@@ -185,36 +213,77 @@ JSON.stringify(result)
                 if new:
                     changes.append(f"background.image={pen_art('nib', focused)}")
                 changes.extend(["label.drawing=off", "updates=off"])
+        profiles[uuid] = {"signature": signature, "items": items}
+        wanted.update(items)
     for name in existing - wanted:
         if name.startswith(("notch.", "status.")):
             changes.extend(["--remove", name])
     if "input_source_status" not in existing:
         changes.extend(["--add", "item", "input_source_status", "right"])
-    changes.extend(["--set", "input_source_status", "drawing=off", "updates=on", "update_freq=1",
-                    f"script={input_script}"])
-    subprocess.run(["sketchybar", *changes], check=True)
+        changes.extend(["--set", "input_source_status", "drawing=off", "updates=on", "update_freq=1",
+                        f"script={input_script}"])
+    if changes:
+        subprocess.run(["sketchybar", *changes], check=True)
     for screen, paper, wifi, width, height in paper_layouts:
         key = f"display-{screen}"
         left = query("sketchybar", "--query", paper)["bounding_rects"][key]["origin"][0]
         boundary = query("sketchybar", "--query", wifi)["bounding_rects"][key]["origin"][0]
         image = folio(width, height, round(boundary - left))
         subprocess.run(["sketchybar", "--set", paper, f"background.image={image}"], check=True)
-    return new_status
+    if changes or previous != active:
+        pending = STATE.with_suffix(".tmp")
+        pending.write_text(json.dumps({"profiles": profiles, "active": active}))
+        pending.replace(STATE)
+    return new_status, bool(changes)
+
+
+def main():
+    started = time.monotonic()
+    CACHE.mkdir(parents=True, exist_ok=True)
+    ticket = CACHE / "display-layout.request"
+    request = ticket.with_suffix(f".{os.getpid()}")
+    token = str(time.monotonic_ns())
+    request.write_text(token)
+    request.replace(ticket)
+    log = Path.home() / "Library/Logs/sketchybar/layout.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    event = os.environ.get("SENDER", "startup")
+    def record(message):
+        with log.open("a") as stream:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), event, message, file=stream)
+
+    with open(__file__, "rb") as layout:
+        fcntl.flock(layout, fcntl.LOCK_EX)
+        for attempt in range(5):
+            if ticket.read_text() != token:
+                record("coalesced")
+                return
+            try:
+                screens, displays = read_inventory()
+                inventory = time.monotonic()
+                break
+            except (InventoryUnavailable, json.JSONDecodeError, subprocess.SubprocessError) as error:
+                record(str(error))
+                if attempt == 4:
+                    raise
+                time.sleep(0.15 * (attempt + 1))
+        new_status, changed = refresh_layout(screens, displays)
+        ready = time.monotonic()
+        record(f"inventory_ms={(inventory-started)*1000:.0f} layout_ms={(ready-inventory)*1000:.0f} "
+               f"layout_changed={int(changed)}")
+    if not changed:
+        return
+    plugins = ["windows", "codex-monitor"]
+    if new_status:
+        plugins.extend(("clock", "battery", "wifi", "wechat"))
+    children = [(plugin, subprocess.Popen([Path(__file__).with_name(plugin)])) for plugin in plugins]
+    failed = [plugin for plugin, child in children if child.wait()]
+    if failed:
+        sys.exit("SketchyBar update failed: " + ", ".join(failed))
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["input"]:
         script = input_source()
         os.execv(script, [script])
-    else:
-        # Wake and display notifications can arrive before the first layout has finished.
-        with open(__file__, "rb") as layout:
-            fcntl.flock(layout, fcntl.LOCK_EX)
-            new_status = refresh_layout()
-        plugins = ["windows", "codex-monitor"]
-        if new_status:
-            plugins.extend(("clock", "battery", "wifi", "wechat"))
-        children = [(plugin, subprocess.Popen([Path(__file__).with_name(plugin)])) for plugin in plugins]
-        failed = [plugin for plugin, child in children if child.wait()]
-        if failed:
-            sys.exit("SketchyBar update failed: " + ", ".join(failed))
+    main()
