@@ -45,7 +45,7 @@ int main(int argc, const char *argv[]) {
                 [title addAttributes:@{NSFontAttributeName:font,
                     NSForegroundColorAttributeName:NSColor.labelColor} range:leaf];
             NSTextField *directory = [NSTextField labelWithAttributedString:title];
-            NSDictionary *notes = @{@"working": @"Working", @"ask": @"Waiting", @"unbound": @"Unbound"};
+            NSDictionary *notes = @{@"working": @"Working", @"thinking": @"Thinking", @"ask": @"Waiting", @"unbound": @"Unbound"};
             NSString *note = notes[row[2]];
             directory.frame = NSMakeRect(77, 13, note ? 235 : 318, 24);
             if (note) {

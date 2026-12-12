@@ -2,31 +2,29 @@
 
 [English](README.md) · 简体中文
 
-![内建屏实拍，右侧网格纸上显示 Codex 员工传送带与微信](previews/current-bar.png)
+![状态栏实拍，微信左侧有五个深绿色工位](previews/current-bar.png)
 
-## Codex 员工传送带
+## Codex 员工工位
 
-从 zsh 启动一个交互式 Codex CLI，右侧网格纸上的 OpenAI 机器就送出一名员工。每个实例从 20 名员工和 20 种深色卡片中随机分配形象，在本次会话中保持一致。工作时，工位牌变成琥珀黄，员工保持静止，脚下的黄黑斜纹沿传送带向左移动。空闲时卡片恢复原色，等待你回应时显示红色问号。工作中的实例退出时，机械手一下降，斜纹就消失。机械手夹走卡片后，其余员工沿传送带补位。
+从 zsh 启动交互式 Codex CLI，空位的 VACANT 挂牌向上翻起，机械爪从 20 名员工中放下一位。退出 CLI 时，机械爪把员工夹走，挂牌落下来轻摆两次。旁边的员工留在原位。
 
-| 新增实例 | 退出实例 |
+| 入场 | 退场 |
 | --- | --- |
-| ![新员工从机器进入传送带](previews/codex-monitor/arrival.gif) | ![机械手夹走员工，剩余卡片补位](previews/codex-monitor/departure.gif) |
+| ![左起第二格的挂牌收起，机械爪放下员工](previews/codex-monitor/arrival.gif) | ![员工挥手告别，机械爪夹走员工，挂牌落下](previews/codex-monitor/departure.gif) |
 
-点击 OpenAI 标志，可以按启动顺序查看所有员工及其工作目录，包括传送带上放不下的实例。点击外部即可收起。下图使用示例路径。
+看左起第二格。员工思考时，桌沿亮起蓝条，调用工具时变成琥珀色，需要你回应时变成红色。任务完成后，员工短暂庆祝，再回到待机状态。
 
-![点击标志展开员工和目录列表，再点击外部收起](previews/codex-monitor/menu.gif)
+![员工从思考、工作、等待到完成的连续动作](previews/codex-monitor/states.gif)
 
-### 工位状态
+每屏默认最多 5 个工位，每格 37 pt。修改 [codex-monitor.json](codex-monitor.json) 中的 `max_slots` 可以调整上限。点击 OpenAI 标志可以查看所有实例及其工作目录，包括折叠在 `+N` 里的实例。下图使用示例路径。
 
-| 工作中（Working） | 空闲（Idle） |
-| --- | --- |
-| ![黄牌员工，脚下是黄黑斜纹](previews/codex-monitor/working.png) | ![同一名员工恢复深色工位牌和普通传送带](previews/codex-monitor/idle.png) |
+<img src="previews/codex-monitor/menu.png" width="410" alt="原生菜单中的空闲、工作和等待状态">
 
-[查看工位状态、Rex 接入与 tmux Hook 配置位置](docs/codex-monitor.md)
+[工位状态与 Hook 配置](docs/codex-monitor.md) · [交互式工位预览](presets/codex-monitor/arcade.html)
 
 ## 勿扰模式
 
-开启 macOS 勿扰时，淡紫色从聚焦应用图标旁的笔迹起点向右扫过，依次经过笔尖和笔帽。传送带的机械臂夹走微信，把月牙放入原来的槽位。退出勿扰时，荧光笔沿同一方向恢复黄绿色，机械臂夹走月牙并放回微信。
+开启 macOS 勿扰时，淡紫色从聚焦应用图标旁的笔迹起点向右扫过，依次经过笔尖和笔帽。机械臂夹走微信，把月牙放入原来的槽位。退出勿扰时，荧光笔沿同一方向恢复黄绿色，机械臂夹走月牙并放回微信。
 
 ### 进入勿扰
 
@@ -54,9 +52,9 @@
 | 窗口规则、预留高度、事件注册 | [../yabai/yabairc](../yabai/yabairc) | BSP 平铺、浮动例外、显示器与窗口事件 |
 | 窗口边框 | [../borders/bordersrc](../borders/bordersrc) | 当前窗口为 3 pt 淡紫色圆角边框，非活动窗口边框透明 |
 
-[previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[icons](icons) 存放当前菜单栏使用的素材及其可编辑源稿。[presets](presets) 存放待用素材和历史设计，包括旧图标、放映机和机车方案。Things、音乐和文件传输只出现在设计示例里。
+[previews](previews) 存放实机 PNG 和使用静态数据的 HTML 样式稿。[icons](icons) 存放当前菜单栏使用的素材及其可编辑源稿。[presets](presets) 存放当前 Codex 动画素材和历史设计，包括旧图标、放映机和机车方案。Things、音乐和文件传输只出现在设计示例里。
 
-运行 `./preview --workers --open` 可审核固定四人场景。最左侧员工从空闲进入工作，随后被夹走。每个工位用 74 × 60 像素渲染，在审核页按 37 × 30 CSS 像素显示。用 `./preview --workers /tmp/workers.gif` 可导出同一场景。
+运行 `./preview --workers --open` 可审核固定四人场景。左起第二格依次演示七种状态。每个工位用 74 × 60 像素渲染，在审核页按 37 × 30 CSS 像素显示。用 `./preview --workers /tmp/workers.gif` 可导出同一场景。
 
 切换显示器后，运行 `./tools/check-layout` 检查各屏幕上微信、Wi-Fi、电池的实际边界。迁移素材后，运行 `./tools/check-assets` 检查 README 和预览页中的本地链接，并读取按编号加载的员工原画和动画帧。
 
@@ -72,6 +70,7 @@
 
 | 组件 | 数据来源和刷新 | 可见行为 |
 |---|---|---|
+| [Codex 工位](plugins/codex-monitor) | 接收 Hook 事件，每秒查询一次进程。 | [播放器](plugins/codex-gear)每秒检查 15 次，画面变化时才重绘。 |
 | [微信](plugins/wechat) | 每秒通过 `lsappinfo` 查询微信应用角标。 | 灰色表示微信未运行，绿色表示角标为空，红点表示有角标。 |
 | [Wi‑Fi](plugins/wifi) | 用 CoreWLAN 读取 Wi‑Fi 开关和信号强度，每 30 秒刷新，切换网络或唤醒时也会刷新。 | 按开关和信号强度切换像素图标。 |
 | [电池](plugins/battery) | 用 `pmset -g batt` 读取电量和充电状态，每 60 秒更新，供电变化或唤醒时也会更新。 | 显示电量百分比，充电时显示闪电。 |
@@ -110,7 +109,7 @@ tail -n 40 "/tmp/yabai_${USER}.err.log"
 
 ## 附录：员工图鉴
 
-[![传送带的 20 名员工，图下编号对应原画文件名](previews/codex-monitor/workers.png)](icons/codex-monitor/workstations)
+[![20 名员工的正面工位，左上角为员工编号](previews/codex-monitor/workers.png)](presets/codex-monitor/employees.html)
 
 
 

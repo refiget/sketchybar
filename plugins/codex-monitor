@@ -13,7 +13,8 @@ import sys
 import time
 from pathlib import Path
 from PIL import Image
-from codex_conveyor import ART, BASE, SLOT, CARD_COLORS, PORTRAIT_LEFT, WORKERS, play, sprite
+from codex_conveyor import ART, SLOT, CARD_COLORS, PORTRAIT_LEFT, WORKERS, sprite
+from codex_arcade import ART as ARCADE, ENTRY, arrange
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path.home() / "Library/Caches/sketchybar"
@@ -33,15 +34,15 @@ def hook(db, pid, event):
             with sqlite3.connect(state_file.as_uri() + "?mode=ro", uri=True) as threads:
                 if threads.execute("select 1 from thread_spawn_edges where child_thread_id=?", (session,)).fetchone():
                     return False
-    state = {"UserPromptSubmit": "working", "PermissionRequest": "ask", "Interrupt": "idle",
-             "PostToolUse": "working", "PreToolUse": "working"}.get(name)
+    state = {"UserPromptSubmit": "thinking", "PermissionRequest": "ask", "Interrupt": "idle",
+             "PostToolUse": "thinking", "PreToolUse": "working"}.get(name)
     tool = event.get("tool_name", "").split(".")[-1]
     if name == "PreToolUse" and tool in ("request_user_input", "request_user_input_async"):
         state = "ask"
     if name == "Stop":
         message = (event.get("last_assistant_message") or "").rstrip()
         asks = re.search(r"(?:[?？][\s*_)）]*$|(?:请(?:告诉|确认|选择|提供|回复)|please (?:confirm|choose|provide|clarify))[^。.!！\n]*[。.!！]?\s*$)", message, re.I)
-        state = "ask" if asks else "idle"
+        state = "ask" if asks else ("done" if message else "idle")
     if not db.in_transaction:
         db.execute("begin immediate")
     db.execute("create table if not exists hook_states(session text primary key, state text, pending integer)")
@@ -159,12 +160,13 @@ def worker_state(pid, processes, hook_state):
     for record in json.loads(result.stdout)["records"]:
         owner = record.get("owner") or {}
         if owner.get("pid") == pid and owner.get("name") == "codex" and record.get("effective_app") == "codex":
-            if record["state"] == "working":
-                return "working"
-            # A completed turn can still end with a question for the user.
             if record["state"] == "blocked" or hook_state == "ask":
                 return "ask"
-            return "idle"
+            if record["state"] == "working":
+                return "thinking" if hook_state == "thinking" else "working"
+            if hook_state == "unbound":
+                return "done" if record["state"] == "done" else "idle"
+            return hook_state
     return hook_state
 
 
@@ -189,23 +191,22 @@ def render(db):
             if db.execute("delete from instances where pid=? and birth is ?", (pid, birth)).rowcount:
                 logging.debug("exit pid=%s", pid)
     records = db.execute("""select pid, case when session is null then 'unbound' else state end,
-                                   worker, color, birth
+                                   worker, birth
                             from instances where block_closed=0 order by started,pid""").fetchall()
     live = []
-    births = {}
-    for pid, state, worker, color, birth in records:
+    for pid, state, worker, birth in records:
         state = worker_state(pid, processes, state)
         if state is None:
             db.execute("update instances set block_closed=1 where pid=? and birth=?", (pid, birth))
             continue
-        live.append((pid, state, worker, color))
-        births[pid] = birth
+        live.append((f"{pid}:{birth}", state, worker))
     wanted = set()
     args = []
     scenes = []
     displays = json.loads(bar("--query", "displays"))
     if not displays:
         return
+    max_slots = json.loads((ROOT / "codex-monitor.json").read_text())["max_slots"]
     for display in displays:
         screen = str(display["arrangement-id"])
         entry = f"codex.{screen}.entry"
@@ -226,38 +227,46 @@ def render(db):
         left, logo = rect(cap), rect(entry)
         gap = None
         anchor = order.index(wechat)
-        if order[anchor+1:anchor+2] == [entry] and left and logo and left["size"][0] > 0 and logo["size"][0] == BASE / 2:
+        if order[anchor+1:anchor+2] == [entry] and left and logo and left["size"][0] > 0 and logo["size"][0] == ENTRY / 2:
             gap = logo["origin"][0] - left["origin"][0] - left["size"][0]
-        slots = display_slots(db, display["UUID"], gap)
-        available = (BASE + slots * SLOT) / 2
+        slots = min(max_slots, display_slots(db, display["UUID"], gap))
         for item in (entry, scene):
             if item not in items:
                 args += ["--add", "item", item, "right"]
                 args += ["--set", item, f"display={screen}", "icon.drawing=off", "label.drawing=off",
                      "padding_left=0", "padding_right=0", "background.drawing=on",
-                     "background.color=0x00000000", "background.image.scale=0.5"]
-        if entry not in items:
-            args += ["--set", entry, f"background.image={ROOT}/icons/codex-monitor/conveyor/gear/00.png"]
-            args += ["--set", entry, "width=52", f"click_script={ROOT}/plugins/codex-monitor menu {entry}"]
+                     "background.color=0xff214c46", "background.height=30", "background.image.scale=0.5"]
+        if entry not in items or not logo or logo["size"][0] != ENTRY / 2:
+            args += ["--set", entry, f"background.image={ARCADE}/blossom.png",
+                     f"width={ENTRY//2}", f"click_script={ROOT}/plugins/codex-monitor menu {entry}"]
         if order[anchor+1:anchor+3] != [entry, scene]:
             args += ["--move", entry, "after", wechat, "--move", scene, "after", entry]
-        scenes.append((screen,available,scene not in items,scene,entry))
+        scenes.append((screen, slots, scene))
     stale = sorted(i for i in items-wanted if i.startswith("codex."))
     for item in sorted(stale, key=lambda i: i.endswith(".entry")):
         args += ["--remove", item]
-    if stale:
-        for item in stale:
-            if item.endswith(".conveyor"):
-                cache = CACHE / "codex-conveyor"
-                with (cache / "playback.lock").open("a") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX)
-                    (cache / (item.split(".")[1] + ".belt")).unlink(missing_ok=True)
-    if args:
-        bar(*args)
     db.commit()
-    for screen, available, fresh, scene, entry in scenes:
-        play(db, screen, available, live, fresh, bar, scene, entry, CACHE/"codex-conveyor", births)
-        db.commit()
+    cache = CACHE / "codex-conveyor"
+    cache.mkdir(parents=True, exist_ok=True)
+    with (cache/"playback.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for active in cache.glob("*.arcade"):
+            if f"codex.{active.stem}.conveyor" not in wanted:
+                active.unlink()
+        now = time.monotonic() * 1000
+        for screen, slots, scene in scenes:
+            active = cache / f"{screen}.arcade"
+            saved = active.read_text() if active.exists() else None
+            previous = json.loads(saved) if saved else None
+            layout = arrange(previous, slots, live, now)
+            content = json.dumps(layout)
+            if not previous or scene not in items or content != saved:
+                args += ["--set", scene, f"width={slots*SLOT//2}", "drawing=on" if slots else "drawing=off"]
+                pending = active.with_suffix(".pending")
+                pending.write_text(content)
+                pending.replace(active)
+        if args:
+            bar(*args)
 
 
 def interactive(args):
