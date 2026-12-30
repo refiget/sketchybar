@@ -2,7 +2,7 @@
 
 ## 复制下面这段提示词
 
-为 macOS SketchyBar 的 Space 区补画「{应用名}」。以 {参考图路径} 和应用的原生标志为识别依据。先查看 ~/.config/sketchybar/studio/previews/actual.png，再看studio/assets/apps/ 下的 Emacs.svg（Emacs）、Safari.svg（Safari）、kitty.svg（kitty）和 WeChat.svg（微信）。与这些定稿并排设计。
+为 macOS SketchyBar 的 Space 区补画「{应用名}」。以 {参考图路径} 和应用的原生标志为识别依据。先用 ~/.config/sketchybar/preview 截取本地状态栏，再看studio/assets/apps/ 下的 Emacs.svg（Emacs）、Safari.svg（Safari）、kitty.svg（kitty）和 WeChat.svg（微信）。与这些定稿并排设计。
 
 把标志当作一枚和 Chakra Petch Bold 桌面编号并排的字形。先概括两个最能辨认应用的特征，优先保留外轮廓、负空间或独特笔势。保留一到两种代表色，必要时加一档明暗。暖纸色 #ECE8D7 和选中琥珀黄 #EFBF54 上都要清楚。可用墨色 #292D25 和米白 #FFF8E4。移去无辨识作用的底板、细碎纹理、渐变、投影和光泽。圆弧干净，转折克制，不强制像素阶梯。不要为统一而给所有应用套同一个框。
 

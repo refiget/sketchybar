@@ -1,2 +1,17 @@
 __pycache__/
 .DS_Store
+
+# Local artwork, old animation studies and captured bars
+/archive/
+/icons/
+/presets/
+/previews/
+/studio/previews/
+*.gif
+*.apng
+*.png
+*.webp
+*.mov
+*.mp4
+*.jpg
+*.jpeg
