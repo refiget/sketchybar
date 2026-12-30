@@ -2,6 +2,8 @@
 
 English · [简体中文](README.zh-CN.md)
 
+![Studio SketchyBar with seven Spaces, app glyphs, Wi-Fi, battery and clock](studio/bar.svg)
+
 ## Studio
 
 Each app appears once per Space. Click a number or glyph to switch Spaces. Amber marks the active Space. A square denotes an empty Space and a small window denotes an unmapped app.

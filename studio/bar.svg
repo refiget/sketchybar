@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1368" height="60" viewBox="0 0 1368 60" fill="#292d25" font-family="Chakra Petch, Arial, sans-serif" font-weight="700" text-anchor="middle" font-size="30">
+<title>Studio · SketchyBar</title>
+<path d="M0 0H1368V60H0Z"/><path fill="#ece8d7" d="M0 4H1368V56H0Z"/>
+<rect x="400" y="10" width="84" height="40" rx="8" fill="#efbf54"/>
+<path fill="#bebaab" d="M108 10h2v40h-2Z"/>
+<path fill="#bebaab" d="M192 10h2v40h-2Z"/>
+<path fill="#bebaab" d="M316 10h2v40h-2Z"/>
+<path fill="#bebaab" d="M608 10h2v40h-2Z"/>
+<text x="42" y="42" font-size="32">1</text>
+<text x="129" y="42" font-size="32">2</text>
+<text x="213" y="42" font-size="32">3</text>
+<text x="337" y="42" font-size="32">4</text>
+<text x="421" y="42" font-size="32">5</text>
+<text x="506" y="42" font-size="32">6</text>
+<text x="628" y="42" font-size="32">7</text>
+<g transform="translate(64 14)"><circle fill="#523b89" cx="16" cy="17" r="10"/><path fill="#ce4923" fill-rule="evenodd" d="M5 4L10 9Q14 7 18 9L14 12L17 14Q16 17 10 16Q11 23 18 22Q26 20 25 13L29 10C36 26 15 39 5 26Q-1 19 3 12Z"/><path fill="#f59f36" fill-rule="evenodd" d="M18 1C19 7 11 7 17 11Q28 15 21 23Q30 20 29 12Q28 7 18 1Z"/><path fill="#fff8e4" fill-rule="evenodd" d="M7 11L12 12L10 14Z"/></g>
+<g transform="translate(148 14)"><path fill="#674292" fill-rule="evenodd" d="M27 3Q19 0 11 4Q0 10 12 15C-1 19 2 28 14 28Q24 27 26 31L29 26C25 22 17 24 12 23C6 22 11 18 23 17L25 13C10 12 8 9 16 7Q22 6 25 8Z"/></g>
+<g transform="translate(232 14)"><path fill="#2562ab" fill-rule="evenodd" d="M10 3H17L8 19Q6 24 14 24L12 29C2 29 0 22 3 16Z"/><path fill="#5841ae" fill-rule="evenodd" d="M20 8H25L31 27H24L21 18L15 28H8Z"/></g>
+<g transform="translate(272 14)"><path fill="none" stroke="#315da0" stroke-width="3" stroke-linejoin="round" d="M6 3H19L27 11V29H6ZM18 3V12H27M10 17H23M10 22H19"/></g>
+<g transform="translate(356 14)"><path fill="#d88f71" fill-rule="evenodd" d="M4 16A12 12 0 0 1 28 16A12 12 0 0 1 4 16Z"/><path fill="#fff8e4" fill-rule="evenodd" d="M6 17C9 10 15 8 22 11L27 17Q21 27 12 24Z"/><path fill="none" stroke="#713858" stroke-width="3.3" stroke-linejoin="round" d="M27 14C26 -1 3 -1 3 16C3 32 26 34 29 17"/><circle fill="#292d25" cx="10" cy="16" r="2.4"/><path fill="none" stroke="#292d25" stroke-width="2.8" stroke-linejoin="round" d="M15 20Q21 23 26 17"/></g>
+<g transform="translate(440 14)"><path fill="#292d25" fill-rule="evenodd" d="M2 3L11 8Q16 6 21 8L30 3L29 19C28 33 4 33 3 19Z"/><path fill="none" stroke="#fff8e4" stroke-width="2.8" stroke-linejoin="round" d="M8 13L13 17L8 21M16 21H24"/></g>
+<g transform="translate(524 14)"><path fill="#543283" fill-rule="evenodd" d="M3 21L8 10L19 1L24 4L29 23L20 31L6 26Z"/><path fill="#9d84dc" fill-rule="evenodd" d="M8 10L19 1L14 18L3 21Z"/><path fill="#7854bf" fill-rule="evenodd" d="M19 1L24 4L26 12L14 18Z"/><path fill="#b69adf" fill-rule="evenodd" d="M26 12L29 23L20 31Z"/><path fill="none" stroke="#422869" stroke-width="1.7" stroke-linejoin="round" d="M19 2L14 18L20 30M14 18L26 12"/></g>
+<g transform="translate(564 14)"><circle fill="none" stroke="#13664c" cx="14.5" cy="14.5" r="11" stroke-width="4.6"/><path fill="#54a180" fill-rule="evenodd" d="M12 16H19L30 30H23Z"/></g>
+<g transform="translate(648 14)"><path fill="#12654c" fill-rule="evenodd" d="M5 19C-4 12 4 3 13 3C21 3 25 8 25 11C17 8 8 14 10 21L4 24Z"/><circle fill="#fff8e4" cx="8" cy="11" r="1.8"/><circle fill="#fff8e4" cx="16" cy="11" r="1.8"/><path fill="#229461" fill-rule="evenodd" d="M28 26L29 30L23 28C9 29 8 13 22 13Q31 13 31 21Q31 24 28 26Z"/><circle fill="#fff8e4" cx="19" cy="20" r="1.6"/><circle fill="#fff8e4" cx="26" cy="20" r="1.6"/></g>
+<g transform="translate(828 0)"><g fill="#292d24"><g transform="translate(22 30)"><path d="M-11 -12H11Q16 -12 16 -7V4Q16 9 11 9H-1L-9 15V9H-11Q-16 9-16 4V-7Q-16 -12-11 -12Z" fill="none" stroke="#292d24" stroke-width="3.2" stroke-linejoin="round"/><path d="M-7 -3H7V0H-7Z"/></g></g></g>
+<g transform="translate(884 0)"><g fill="#292d24"><g transform="translate(21 30)"><path fill="none" stroke="#292d24" stroke-width="3.3" stroke-linecap="square" d="M -17.0 -5.0 q 17.0 -16.0 34.0 0"/><path fill="none" stroke="#292d24" stroke-width="3.3" stroke-linecap="square" d="M -13.35 -0.95 q 13.35 -12.7 26.7 0"/><path fill="none" stroke="#292d24" stroke-width="3.3" stroke-linecap="square" d="M -9.7 3.1 q 9.7 -9.4 19.4 0"/><path fill="none" stroke="#292d24" stroke-width="3.3" stroke-linecap="square" d="M -6.05 7.15 q 6.05 -6.1 12.1 0"/><circle cy="11.5" r="2.6"/></g></g></g>
+<g transform="translate(940 0)"><g fill="#292d24"><g transform="translate(24 30)"><g fill="#292d24"><rect x="-20.5" y="-9.5" width="36" height="19" rx="3" fill="none" stroke="#292d24" stroke-width="3"/><path d="M19 -4h1q2 0 2 2v4q0 2-2 2h-1Z"/><rect id="charge" x="-16.5" y="-5.5" width="25.2" height="11" rx=".8"/></g></g></g></g>
+<g transform="translate(1200 0)"><g fill="#292d24"><g transform="translate(20 30)"><path d="M-16 5V-13H-2V-9H-12V5ZM16 -5V13H2V9H12V-5Z"/></g></g></g>
+<text x="1019" y="41">90%</text><text x="1127" y="41">We12.30</text>
+<rect x="1252" y="10" width="100" height="40" rx="8" fill="#32332c"/>
+<text x="1302" y="41" fill="#faf3dc">20:24</text>
+</svg>
