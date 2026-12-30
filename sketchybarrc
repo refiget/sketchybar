@@ -1,32 +1,3 @@
-#!/bin/zsh
+#!/bin/zsh -f
 set -eu
-export PATH=/opt/homebrew/bin:$PATH
-if ! "$CONFIG_DIR/plugins/do-not-disturb" init; then
-  print -u2 "SketchyBar could not initialize Do Not Disturb status"
-fi
-sketchybar --bar height=30 notch_display_height=32 y_offset=0 topmost=window show_in_fullscreen=on color=0x00000000 padding_left=16 padding_right=24 \
-  --default label.font="Chakra Petch:Medium:12.0" icon.font="Chakra Petch:Medium:12.0" \
-  --add event codex_changed \
-  --add event display_layout \
-  --add event space_order_changed \
-  --add event focused_window \
-  --add item codex_gear right --set codex_gear drawing=off updates=on update_freq=1 script="$CONFIG_DIR/plugins/codex-gear" \
-  --add item codex_monitor right --set codex_monitor drawing=off updates=on update_freq=1 script="$CONFIG_DIR/plugins/codex-monitor" \
-  --subscribe codex_monitor codex_changed \
-  --add item clock_status right --set clock_status drawing=off updates=on script="$CONFIG_DIR/plugins/clock" update_freq=30 \
-  --add item battery_status right --set battery_status drawing=off updates=on update_freq=60 script="$CONFIG_DIR/plugins/battery" \
-  --subscribe battery_status power_source_change system_woke \
-  --add item wechat_status right --set wechat_status drawing=off updates=on script="$CONFIG_DIR/plugins/wechat" update_freq=1 \
-  --subscribe wechat_status system_woke \
-  --add item do_not_disturb right --set do_not_disturb drawing=off updates=on update_freq=1 script="$CONFIG_DIR/plugins/do-not-disturb" \
-  --subscribe do_not_disturb system_woke \
-  --add item wifi_status right --set wifi_status drawing=off updates=on script="$CONFIG_DIR/plugins/wifi" update_freq=30 \
-  --subscribe wifi_status wifi_change system_woke \
-  --add item notch_layout left --set notch_layout drawing=off updates=on script="$CONFIG_DIR/plugins/notch" \
-  --subscribe notch_layout display_layout system_woke \
-  --add item window_list left \
-  --set window_list drawing=off updates=on script="$CONFIG_DIR/plugins/windows" \
-  --subscribe window_list display_change space_change space_windows_change space_order_changed
-"$CONFIG_DIR/plugins/notch"
-
-"$CONFIG_DIR/plugins/codex-monitor" warm-menu &!
+exec /usr/bin/python3 "$CONFIG_DIR/studio/studio.py" init
